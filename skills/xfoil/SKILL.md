@@ -25,7 +25,8 @@ several at once.
 
 If `xfoil` is missing, run `scripts/install_xfoil.sh` from this skill. It downloads and
 builds MIT's source, and installs to `~/.local/bin`. It needs `gfortran`, a C compiler and libX11. Tell
-the user what it will do and get their agreement first. It has only been tested on macOS.
+the user what it will do and get their agreement first. It is tested on
+Apple Silicon macOS and Ubuntu.
 
 ## Choose the conditions
 

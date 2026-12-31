@@ -30,8 +30,8 @@ machine's performance cores; more only slows them all.
 
 If `SU2_CFD` is missing, run `scripts/install_su2.sh` from this skill. It downloads and
 builds SU2 with MPI, which takes a few minutes on a recent laptop. Tell the user what it will do and get
-their agreement first. It has only been tested on Apple Silicon Macs, where the official downloads are
-Intel-only.
+their agreement first. It is tested on Ubuntu and on Apple Silicon Macs, where the official
+downloads are Intel-only.
 
 ## Read the output
 

@@ -27,8 +27,11 @@ Or copy a folder from `skills/` into `.claude/skills/` in your project, or `~/.c
 - [uv](https://docs.astral.sh/uv/) for the AeroSandbox and SU2 scripts. It installs their Python packages.
 - Python 3.10 or later for the XFOIL script.
 - XFOIL and SU2, if you use those skills. `install_xfoil.sh` and `install_su2.sh` build them from the official
-  source and install to `~/.local`. **They have only been tested on Apple Silicon Macs.** On macOS they need
-  the Xcode command line tools and `brew install gcc libx11 open-mpi pkgconf`.
+  source and install to `~/.local`. A [monthly check](.github/workflows/installers.yml) runs both on clean
+  Apple Silicon macOS and x86-64 Ubuntu machines and compares a result with a known value. They need:
+  - **macOS:** the Xcode command line tools and `brew install gcc libx11 open-mpi pkgconf`.
+  - **Ubuntu:** `sudo apt-get install gfortran gcc g++ make libx11-dev libopenmpi-dev openmpi-bin pkg-config
+    libglu1-mesa libxrender1 libxcursor1 libxft2 libxinerama1`.
 
 ## Try it
 

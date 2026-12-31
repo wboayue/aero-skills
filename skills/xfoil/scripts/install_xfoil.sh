@@ -1,6 +1,7 @@
 #!/bin/bash
 # Build XFOIL 6.99 from MIT's source and install it. Usage: install_xfoil.sh [bin directory]
 # macOS needs: Xcode command line tools, brew install gcc libx11
+# Ubuntu needs: apt-get install gfortran gcc make libx11-dev
 set -euo pipefail
 
 BIN_DIR="${1:-$HOME/.local/bin}"

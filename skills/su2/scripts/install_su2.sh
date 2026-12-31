@@ -2,6 +2,7 @@
 # Build SU2 with MPI from source. Usage: install_su2.sh [prefix] [bin directory]
 # The official macOS downloads are Intel-only; this gives a native Apple Silicon build.
 # macOS needs: Xcode command line tools, brew install open-mpi pkgconf
+# Ubuntu needs: apt-get install g++ libopenmpi-dev openmpi-bin pkg-config
 set -euo pipefail
 
 VERSION=8.6.0
