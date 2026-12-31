@@ -1,0 +1,9 @@
+{
+  "name": "aero-skills",
+  "description": "Aircraft aerodynamics skills: whole-aircraft stability with AeroSandbox, airfoil polars with XFOIL, and section CFD with SU2.",
+  "version": "0.1.0",
+  "license": "MIT",
+  "author": {
+    "name": "Wil Boayue"
+  }
+}

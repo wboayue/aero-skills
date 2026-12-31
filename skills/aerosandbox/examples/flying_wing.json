@@ -1,0 +1,36 @@
+{
+  "name": "Example flying wing",
+  "mass_kg": 1.5,
+  "cg_x_m": 0.085,
+  "speeds_m_s": [12, 18, 25],
+  "surfaces": [
+    {
+      "name": "Wing",
+      "symmetric": true,
+      "sections": [
+        {"le": [0.00, 0.00, 0.0], "chord": 0.25, "airfoil": "naca0012"},
+        {"le": [0.06, 0.25, 0.0], "chord": 0.21, "airfoil": "naca0012", "pitch_control": 0.75},
+        {"le": [0.12, 0.50, 0.0], "chord": 0.17, "airfoil": "naca0012"}
+      ]
+    },
+    {
+      "name": "Tip fins",
+      "symmetric": true,
+      "sections": [
+        {"le": [0.14, 0.50, 0.00], "chord": 0.15, "airfoil": "naca0010"},
+        {"le": [0.20, 0.50, 0.12], "chord": 0.09, "airfoil": "naca0010"}
+      ]
+    }
+  ],
+  "bodies": [
+    {
+      "name": "Pod",
+      "sections": [
+        {"x": -0.05, "width": 0.01, "height": 0.01},
+        {"x": 0.03, "width": 0.07, "height": 0.07},
+        {"x": 0.15, "width": 0.07, "height": 0.07},
+        {"x": 0.25, "width": 0.01, "height": 0.01}
+      ]
+    }
+  ]
+}

@@ -1,0 +1,14 @@
+{
+  "name": "aero-skills",
+  "description": "Agent skills for low-speed aircraft aerodynamics.",
+  "owner": {
+    "name": "Wil Boayue"
+  },
+  "plugins": [
+    {
+      "name": "aero-skills",
+      "source": "./",
+      "description": "Aircraft aerodynamics skills for AeroSandbox, XFOIL and SU2."
+    }
+  ]
+}
