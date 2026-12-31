@@ -1,0 +1,96 @@
+name: Installers
+
+# Builds XFOIL and SU2 from source on clean machines, then runs a case with a known answer.
+on:
+  push:
+    branches: [main, "ci/**"] # push to a ci/ branch to try changes first
+    paths: ["skills/**", ".github/**"]
+  pull_request:
+    paths: ["skills/**", ".github/**"]
+  schedule:
+    - cron: "17 6 1 * *" # monthly, to catch changes in the downloads and compilers
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  xfoil:
+    name: XFOIL on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install gcc libx11
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gfortran gcc make libx11-dev
+      - name: Build and install XFOIL
+        run: |
+          skills/xfoil/scripts/install_xfoil.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Clean airfoil
+        shell: bash
+        run: |
+          python3 skills/xfoil/scripts/polar.py naca0012 --re 500000 --alpha 0 4 4 --json |
+            python3 .github/scripts/expect.py points.0.CL=0~0.001 points.0.CD=0.0062~0.0003 \
+              points.1.CL=0.479~0.01 points.1.CD=0.0090~0.0004
+      - name: Deflected flap
+        shell: bash
+        run: |
+          python3 skills/xfoil/scripts/polar.py naca0012 --re 500000 --alpha 0 1 1 --flap 0.75 5 --json |
+            python3 .github/scripts/expect.py points.0.CL=0.356~0.01 points.0.Chinge=0.0048~0.0003
+
+  su2:
+    name: SU2 on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install open-mpi pkgconf
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        # Gmsh needs the graphics libraries even without a window.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ libopenmpi-dev openmpi-bin pkg-config \
+            libglu1-mesa libxrender1 libxcursor1 libxft2 libxinerama1
+      - name: Build and install SU2
+        run: |
+          skills/su2/scripts/install_su2.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Fairing drag
+        shell: bash
+        run: |
+          uv run skills/su2/scripts/section.py naca0028:0.060 --speed 45 --ranks 2 --out "$RUNNER_TEMP/case" |
+            python3 .github/scripts/expect.py CD=0.0238~0.0007 CL=0~0.005 settled=1~0
+
+  aerosandbox:
+    name: AeroSandbox
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Example flying wing
+        shell: bash
+        run: |
+          uv run skills/aerosandbox/scripts/stability.py skills/aerosandbox/examples/flying_wing.json --margin 0.10 --json |
+            python3 .github/scripts/expect.py static_margin=0.10~0.001 cg_x_m=0.0862~0.0005
