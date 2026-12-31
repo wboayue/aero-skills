@@ -6,10 +6,13 @@ Agent skills for low-speed aircraft aerodynamics, aimed at model aircraft, drone
 | --- | --- | --- |
 | [aerosandbox](skills/aerosandbox/SKILL.md) | Is it stable? Where should the CG be? How much trim does it need? | [AeroSandbox](https://github.com/peterdsharpe/AeroSandbox) |
 | [xfoil](skills/xfoil/SKILL.md) | Which airfoil? What are its drag, stall and hinge moments? | [XFOIL](https://web.mit.edu/drela/Public/web/xfoil/) |
-| [su2](skills/su2/SKILL.md) | How much drag do tubes, struts and fairings have? | [SU2](https://su2code.github.io/) |
+| [su2](skills/su2/SKILL.md) | How much drag do tubes, struts and fairings have, as 2D sections? | [SU2](https://su2code.github.io/) |
 
 Each skill has a script that runs the tool and flags results that did not converge or settle, plus notes on
 choosing conditions and judging the answer.
+
+Give Claude dimensions, or an airfoil coordinate file for XFOIL and SU2. The skills do not read STEP or other
+CAD files.
 
 ## Install
 
@@ -22,18 +25,44 @@ For Claude Code:
 
 Or copy a folder from `skills/` into `.claude/skills/` in your project, or `~/.claude/skills/` for all projects.
 
+Then ask a question, such as:
+
+- Where should I balance a 1 m flying wing with a 25 cm root chord, 15 cm tip chord and tips swept back 10 cm?
+- Is Clark Y or NACA 2412 better for a slow trainer at Re 200,000?
+- Is it worth fairing an 8 mm round strut at 25 m/s?
+
 ## Requirements
 
-- [uv](https://docs.astral.sh/uv/) for the AeroSandbox and SU2 scripts. It installs their Python packages.
-- Python 3.10 or later for the XFOIL script.
-- XFOIL and SU2, if you use those skills. `install_xfoil.sh` and `install_su2.sh` build them from the official
-  source and install to `~/.local`. A [monthly check](.github/workflows/installers.yml) runs both on clean
-  Apple Silicon macOS and x86-64 Ubuntu machines and compares a result with a known value. They need:
-  - **macOS:** the Xcode command line tools and `brew install gcc libx11 open-mpi pkgconf`.
-  - **Ubuntu:** `sudo apt-get install gfortran gcc g++ make libx11-dev libopenmpi-dev openmpi-bin pkg-config
-    libglu1-mesa libxrender1 libxcursor1 libxft2 libxinerama1`.
+The aerosandbox skill needs only [uv](https://docs.astral.sh/uv/), which installs its Python packages. The other
+two also need their solver, built from the official source:
 
-## Try it
+| Skill | Also needs | Build tools on macOS | Build tools on Ubuntu |
+| --- | --- | --- | --- |
+| xfoil | Python 3.10 or later, XFOIL | `gcc libx11` | `gfortran gcc make libx11-dev` |
+| su2 | uv, SU2 | `open-mpi pkgconf` | `g++ libopenmpi-dev openmpi-bin pkg-config libglu1-mesa libxrender1 libxcursor1 libxft2 libxinerama1` |
+
+Install the build tools with `brew install` or `sudo apt-get install`. macOS also needs the Xcode command line
+tools. Then ask Claude to install XFOIL or SU2, or run the installers yourself:
+
+```bash
+git clone https://github.com/wboayue/aero-skills.git
+cd aero-skills
+skills/xfoil/scripts/install_xfoil.sh
+skills/su2/scripts/install_su2.sh        # takes several minutes
+```
+
+Both put their programs in `~/.local/bin`, which must be on your `PATH`:
+
+```bash
+export PATH="$HOME/.local/bin:$PATH"     # add this line to your shell's startup file
+```
+
+A [monthly check](.github/workflows/installers.yml) runs both installers on clean Apple Silicon macOS and x86-64
+Ubuntu machines, and checks that each solver gives the same result as an earlier run, within a small tolerance.
+
+## Run the scripts directly
+
+From a clone of this repo:
 
 ```bash
 uv run skills/aerosandbox/scripts/stability.py skills/aerosandbox/examples/flying_wing.json
