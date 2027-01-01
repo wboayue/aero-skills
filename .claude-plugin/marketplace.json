@@ -8,7 +8,7 @@
     {
       "name": "aircraft-skills",
       "source": "./",
-      "description": "Small aircraft design: AeroSandbox, XFOIL, SU2 and 3D-print slicing."
+      "description": "Small aircraft design: AeroSandbox, XFOIL, SU2, CAD checks, wing strength and 3D-print slicing."
     }
   ]
 }
