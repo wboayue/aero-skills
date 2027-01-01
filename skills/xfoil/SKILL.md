@@ -1,6 +1,6 @@
 ---
 name: xfoil
-description: Run XFOIL on 2D airfoil sections - lift, drag and moment polars, section stall, transition, pressure distribution, flap or elevon section effects and hinge moments for servo sizing. Use this skill whenever the user mentions XFOIL, airfoil polars, Reynolds number effects, Ncrit, transition or laminar flow, asks which airfoil an aircraft or wing should use or whether a thinner or reflexed section would be faster, or needs control-surface hinge torque, even if they only ask "is NACA 0012 the right airfoil?". Also use it to install or repair XFOIL. Not for whole-aircraft stability, trim, CG or total drag (use aerosandbox), nor for round or blunt shapes and CFD (use su2), nor stress.
+description: Run XFOIL on 2D airfoil sections - screening and ranking many airfoils, lift, drag and moment polars, section stall, transition, pressure distribution, flap or elevon section effects and hinge moments for servo sizing. Use this skill whenever the user mentions XFOIL, airfoil polars, Reynolds number effects, Ncrit, transition or laminar flow, asks which airfoil an aircraft or wing should use or whether a thinner or reflexed section would be faster, or needs control-surface hinge torque, even if they only ask "is NACA 0012 the right airfoil?". Also use it to install or repair XFOIL. Not for whole-aircraft stability, trim, CG or total drag (use aerosandbox), nor for round or blunt shapes and CFD (use su2), nor stress.
 ---
 
 # XFOIL section analysis
@@ -34,6 +34,37 @@ If `xfoil` is missing, run `scripts/install_xfoil.sh` from this skill. It downlo
 builds MIT's source, and installs to `~/.local/bin`. It needs `gfortran`, a C compiler and libX11. Tell
 the user what it will do and get their agreement first. It is tested on
 Apple Silicon macOS and Ubuntu.
+
+## Choose an airfoil
+
+`scripts/screen.py` ranks airfoils by drag at the cruise lift coefficient with NeuralFoil, a fast stand-in for XFOIL,
+then runs the best few in XFOIL. It needs `uv`; only `--confirm` needs XFOIL.
+
+```bash
+S=<this skill's folder>/scripts/screen.py
+uv run $S naca0012 naca2412 clarky mine.dat --re 150000 250000 --cl 0.4 --confirm 4
+uv run $S --all --re 150000 250000 --cl 0.4 --thickness 0.10 0.14 --min-cm -0.03 --confirm 5
+```
+
+`--all` takes the 2,174 sections in AeroSandbox's copy of the UIUC database, usually in under 30 seconds.
+
+1. **Work out the conditions first:** the cruise CL is weight / (½ × 1.225 × speed² × wing area), and the Reynolds
+   numbers are those of the root and tip. Give `--stall-re` at the stall speed.
+2. **Set limits that matter to the aircraft,** or the thinnest section wins. Use `--thickness` for the spar and for
+   stiffness, `--min-clmax` for landing speed, and `--min-cm` near 0 for a tailless aircraft.
+3. **Look down the list, not only at the first row.** Ranking is by the average drag of a clean and a rough surface.
+   Sections within about 3% are tied, so choose between them on maximum lift, thickness and how easy they are to
+   build. Check the trailing edge in particular: many are too thin to print.
+4. **Run `polar.py` on the choice** over the full range of angles, before relying on stall or off-cruise drag.
+
+In a one-off comparison with XFOIL on 151 random sections at Re 60,000 to 400,000, the order was almost the same (rank
+correlation 0.99) and drag differed by less than 4% for nine in ten, 9% at worst. NeuralFoil is trained on XFOIL, so
+this shows that it copies XFOIL well, not that either is right. Maximum lift was mostly within 5% of XFOIL's, but up
+to 18% off for a few sections.
+
+Sections where NeuralFoil is unsure of its cruise drag are rejected and counted, often high-lift ones such as S1223. Run
+those with `polar.py`. A `?` marks a maximum lift that it is unsure of, or where it saw no stall. Angles in the `--json`
+output are from the chord line, so they differ from `polar.py` if a file stores its section at a tilt.
 
 ## Choose the conditions
 

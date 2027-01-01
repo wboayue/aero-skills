@@ -33,6 +33,7 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
       - name: Install build tools (macOS)
         if: runner.os == 'macOS'
         run: brew install gcc libx11
@@ -60,3 +61,25 @@ jobs:
           python3 .github/scripts/naca0012.py > "$RUNNER_TEMP/plain.dat"
           python3 skills/xfoil/scripts/polar.py "$RUNNER_TEMP/plain.dat" --re 500000 --alpha 0 1 1 --flap 0.75 5 --json |
             python3 .github/scripts/expect.py points.0.CL=0.356~0.02 points.0.Chinge=0.0048~0.0005
+      - name: Airfoil screening, whole database
+        timeout-minutes: 5
+        shell: bash
+        run: |
+          uv run skills/xfoil/scripts/screen.py --all --re 150000 --cl 0.4 --thickness 0.10 0.14 --min-cm -0.03 --json |
+            python3 .github/scripts/expect.py tried=2174~0 ranked.0.cd=0.0140~0.002
+      - name: Airfoil screening, limits and a section stored at a tilt
+        shell: bash
+        run: |
+          uv run skills/xfoil/scripts/screen.py naca0010 naca0014 --re 200000 --cl 0.4 --thickness 0.10 0.14 --json |
+            python3 .github/scripts/expect.py passed=2~0
+          uv run skills/xfoil/scripts/screen.py mid012r --re 150000 --cl 0.4 --confirm 1 --json |
+            python3 .github/scripts/expect.py ranked.0.cd=0.0116~0.0004 ranked.0.xfoil_cd=0.0117~0.0005
+          python3 .github/scripts/naca0012.py > "$RUNNER_TEMP/plain.dat"
+          uv run skills/xfoil/scripts/screen.py "$RUNNER_TEMP/plain.dat" --re 150000 250000 --cl 0.4 --json |
+            python3 .github/scripts/expect.py ranked.0.cd=0.0139~0.0003
+      - name: Airfoil screening agrees with XFOIL
+        shell: bash
+        run: |
+          uv run skills/xfoil/scripts/screen.py s1223 naca0012 naca2412 clarky --re 150000 250000 --cl 0.4 --confirm 3 --json |
+            python3 .github/scripts/expect.py passed=3~0 ranked.0.cd=0.0133~0.0003 ranked.0.xfoil_cd=0.0133~0.0004 \
+              ranked.1.cd=0.0138~0.0003 ranked.1.xfoil_cd=0.0137~0.0004 ranked.2.xfoil_cd=0.0139~0.0004
