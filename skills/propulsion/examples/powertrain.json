@@ -1,0 +1,19 @@
+{
+  "name": "Example flying wing, made-up prop data",
+  "mass_kg": 1.5,
+  "drag": [[12, 1.36, 1.44], [18, 0.93, 1.12], [25, 1.07, 1.54]],
+  "extra_drag_area_m2": [0.001, 0.003],
+  "other_watts": 5,
+  "motor": {"kv": 900, "resistance_ohm": 0.08, "no_load_a": 1.2, "max_a": 45, "count": 1},
+  "esc": {"max_a": 50},
+  "battery": {"cells": 3, "capacity_ah": 4.0, "resistance_ohm": 0.02, "max_c": 25, "usable": 0.8},
+  "prop": {
+    "diameter_in": 10,
+    "max_rpm": 15000,
+    "static": [[3000, 0.095, 0.040], [9000, 0.105, 0.042]],
+    "runs": [
+      {"rpm": 5000, "rows": [[0.2, 0.088, 0.041], [0.4, 0.063, 0.037], [0.6, 0.030, 0.025], [0.75, 0.0, 0.011]]},
+      {"rpm": 9000, "rows": [[0.2, 0.096, 0.043], [0.4, 0.070, 0.039], [0.6, 0.035, 0.027], [0.78, 0.0, 0.012]]}
+    ]
+  }
+}
