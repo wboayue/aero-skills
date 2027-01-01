@@ -15,7 +15,7 @@ its propeller numbers are made up, so replace them.
 
 ```bash
 P=<this skill's folder>/scripts/power.py
-python3 $P powertrain.json          # add --json for comparing variants
+python3 $P powertrain.json          # add --json for machine-readable output
 ```
 
 - **Motor:** `kv`, `resistance_ohm` and `no_load_a` from the maker, `max_a`, and `count` if there is more than one.
@@ -74,8 +74,9 @@ Each propeller is run on the same aircraft, motor and battery, and ranked by its
 1. Get a few sizes around the motor maker's suggestion, all from one series first: data from one source compares best.
 2. Drop any that are over a limit, or whose climb at low speed is poor. High pitch ranks well on speed and range, and can
    leave too little thrust for launch.
-3. Treat gaps under about 10% as ties. Choose between those on ground clearance, noise and what can be bought.
-4. Be wary of "cruise is past its data": that row rests on extrapolation.
+3. Treat gaps under about 10% as ties, or 20% if the data comes from different sources. These are rules of thumb.
+   Choose between those on ground clearance, noise and what can be bought.
+4. Read the notes. "Extrapolated: cruise" means that the flight time and range go beyond what was measured.
 5. Run the choice alone, for its full table and warnings. The comparison keeps the aircraft's mass the same.
 
 ## Get a wattmeter reading

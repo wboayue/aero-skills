@@ -113,14 +113,36 @@ PAGE = """<h3><span>APC</span><img></h3> <font color='#047'><b>Thin Electric</b>
 <font color='#047'><b>10 X 7</b></font>&nbsp;<b>[1]</b> <a href="plots/apce_10x7_ct.png">CT</a>
 <a href="data/apce_10x7_geom.txt">Geometry</a> <a href="data/apce_10x7_static_pg0811.txt">Static</a>
 <a href="data/apce_10x7_pg0812_4007.txt">4007</a> <a href="data/apce_10x7_pg0815_6020.txt">6020</a>
+<font color='#047'><b>29 Free Flight</b></font> <font color='#047'><b>9 X 4</b></font>
+<a href="data/apc29ff_9x4_0001rd_4004.txt">4004</a>
 <h3><span>Vapor</span></h3> <font color="#047"><b>140 mm X 45 mm</b></font> <a href="data/vp_140x45_0591rd_4991.txt">4991</a>
 <h3><span>NR640</span></h3> <font color="#047"><b>15 deg</b></font> <a href="data/nr640_9_15deg_0778rd_3023.txt">3023</a>"""
 found = {prop["name"]: prop for prop in props.parse(PAGE, 1)}
-check("database: propellers with a size", len(found), 2, EXACT)
+check("database: propellers with a size", len(found), 3, EXACT)
+check("database: a series may start with a number", found["apc29ff_9x4"]["title"] == "APC 29 Free Flight 9 X 4", 1)
 check("database: data files without geometry", len(found["apce_10x7"]["files"]), 3, EXACT)
 check("database: diameter in mm", found["vp_140x45"]["diameter_in"], 140 / 25.4, EXACT)
 check("database: search joins the size", len(props.search(list(found.values()), ["10x7", "electric"])), 1, EXACT)
 check("database: RPM range", props.rpms(found["apce_10x7"])[-1], 6020, EXACT)
+
+twice = props.distinct([found["apce_10x7"], found["apce_10x7"] | {"volume": 2}, found["vp_140x45"]])
+check("database: repeated names are told apart", [prop["name"] for prop in twice]
+      == ["apce_10x7-v1", "apce_10x7-v2", "vp_140x45"] and twice[0]["title"] != twice[1]["title"], 1)
+with tempfile.TemporaryDirectory() as folder:
+    folder = Path(folder)
+    props.fetch = lambda url: "RPM CT CP\n3000 0.1 0.04\n" if "static" in url else "J CT CP eta\n0.2 0.08 0.04 0.4\n0.7 0 0.02 0\n"
+    saved = props.download(found["apce_10x7"], folder)
+    saved.write_text(json.dumps(json.loads(saved.read_text()) | {"max_rpm": 15000}))
+    props.download(found["apce_10x7"], folder)
+    check("download: a second run keeps max_rpm", json.loads(saved.read_text()).get("max_rpm", 0), 15000, EXACT)
+    example = json.loads(EXAMPLE.read_text()) | {"prop": saved.name}
+    check("a prop may be a file name", p.analyze(example, folder)["prop"] == "APC Thin Electric 10 X 7", 1)
+    props.fetch = lambda url: "J CT CP eta\n0.2 0.08\n"
+    try:
+        props.download(found["vp_140x45"], folder)
+        check("download: a cut-off file is refused", 0, 1)
+    except SystemExit:
+        check("download: a cut-off file is refused and removed", len(list(folder.glob("vp_140x45/*"))), 0)
 
 # The example's prop against a worse one, which draws more power at the same thrust.
 with tempfile.TemporaryDirectory() as folder:
@@ -137,4 +159,14 @@ with tempfile.TemporaryDirectory() as folder:
     alone = p.analyze(example, EXAMPLE.parent)
     check("compare gives the same result as running alone", ranked[0]["best"]["low"]["range"]["km"],
           alone["best"]["low"]["range"]["km"], EXACT)
+
+    # Too much drag to hold height, against a prop with no flight data; only one has an RPM limit.
+    heavy = example | {"drag": [[12, 9, 9], [18, 9, 9], [25, 10, 10]]}
+    static_only = Path(folder) / "static.json"
+    static_only.write_text(json.dumps({"diameter_in": 10, "static": [[3000, 0.1, 0.04], [5000, 0.1, 0.04]]}))
+    ranked = p.compare(heavy, EXAMPLE.parent, [static_only, paths[1]], "climb")
+    check("compare: no result ranks below a negative one", ranked[1]["prop"] == "static", 1)
+    said = p.notes(ranked[1], ranked)
+    check("compare: an unchecked limit is noted", "no limit given: prop speed" in said, 1)
+    check("compare: the extrapolated result is named", said.endswith("extrapolated: static thrust"), 1)
 sys.exit(bool(failures))

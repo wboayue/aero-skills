@@ -8,18 +8,20 @@ Needs a network connection. The list is kept for 30 days in ~/.cache/aircraft-sk
 """
 import argparse
 import html
+import http.client
 import json
 import re
 import time
-import urllib.error
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import power
+
 SITE = "https://m-selig.ae.illinois.edu/props"
 CATALOG = Path.home() / ".cache/aircraft-skills/uiuc-props.json"
-CITATION = ("J.B. Brandt, R.W. Deters, G.K. Ananda, O.D. Dantsker, and M.S. Selig, UIUC Propeller Database, Vols 1-4, "
-            f"University of Illinois at Urbana-Champaign, {SITE}/propDB.html")
+CITATION = ("J.B. Brandt, R.W. Deters, G.K. Ananda, O.D. Dantsker, and M.S. Selig (downloaded {date}), UIUC Propeller "
+            "Database, Vols 1-4, University of Illinois at Urbana-Champaign, " + SITE + "/propDB.html")
 SIZE = re.compile(r"([\d.]+) ?(mm)? ?x ?([\d.]+) ?(?:mm)?", re.I)
 
 
@@ -28,7 +30,7 @@ def fetch(url):
     try:
         with urllib.request.urlopen(request, timeout=30) as reply:
             return reply.read().decode("utf-8", "replace")
-    except (urllib.error.URLError, TimeoutError) as error:
+    except (OSError, http.client.HTTPException) as error:  # Network errors are OSErrors.
         raise SystemExit(f"could not download {url}: {error}")
 
 
@@ -41,7 +43,8 @@ def parse(page, volume):
             maker, series, size = html.unescape(heading).strip(), "", ""
         elif bold:
             text = " ".join(html.unescape(re.sub(r"<[^>]+>", "", bold)).split())
-            if re.match(r"\d", text):
+            # A size, or a blade angle in place of one. "29 Free Flight" is a series.
+            if SIZE.match(text) or re.match(r"\d+ deg", text):
                 size = text
             else:
                 series, size = text, ""
@@ -59,20 +62,36 @@ def parse(page, volume):
     return list(found.values())
 
 
+def distinct(props):
+    """Tell apart propellers that were tested again in a later volume, under the same name."""
+    names = [prop["name"] for prop in props]
+    return [prop | {"name": f"{prop['name']}-v{prop['volume']}", "title": f"{prop['title']} (volume {prop['volume']})"}
+            if names.count(prop["name"]) > 1 else prop for prop in props]
+
+
+def save(path, text):
+    """Write a file whole or not at all, so that an interrupted run leaves nothing half done."""
+    part = path.with_name(path.name + ".part")
+    part.write_text(text)
+    part.replace(path)
+
+
 def catalog():
-    if CATALOG.is_file() and time.time() - CATALOG.stat().st_mtime < 30 * 86400:
-        return json.loads(CATALOG.read_text())
+    try:
+        if time.time() - CATALOG.stat().st_mtime < 30 * 86400:
+            return json.loads(CATALOG.read_text())
+    except (OSError, ValueError):  # No list yet, or a damaged one.
+        pass
     props = [prop for volume in (1, 2, 3, 4)
              for prop in parse(fetch(f"{SITE}/volume-{volume}/propDB-volume-{volume}.html"), volume)]
     if len(props) < 100:
         raise SystemExit(f"found only {len(props)} propellers: the site's layout may have changed. See {SITE}/propDB.html")
-    # Some propellers were tested again in a later volume, under the same name.
-    names = [prop["name"] for prop in props]
-    for prop in props:
-        if names.count(prop["name"]) > 1:
-            prop["name"] += f"-v{prop['volume']}"
-    CATALOG.parent.mkdir(parents=True, exist_ok=True)
-    CATALOG.write_text(json.dumps(props))
+    props = distinct(props)
+    try:
+        CATALOG.parent.mkdir(parents=True, exist_ok=True)
+        save(CATALOG, json.dumps(props))
+    except OSError:  # Nowhere to keep it, so the next run downloads it again.
+        pass
     return props
 
 
@@ -88,24 +107,34 @@ def rpms(prop):
 
 
 def download(prop, out):
-    """Save a propeller's data files and a description that power.py reads. Returns the description's path."""
+    """Save a propeller's data files and a description that power.py reads. Returns the description's path.
+
+    Anything the user added to an existing description, such as max_rpm, is kept.
+    """
     folder = out / prop["name"]
     folder.mkdir(parents=True, exist_ok=True)
 
-    def save(name):
+    def get(name):
         path = folder / f"{name}.txt"
         if not path.is_file():
-            text = fetch(f"{SITE}/volume-{prop['volume']}/data/{name}.txt")
-            if not text.split() or text.split()[0].upper() not in ("RPM", "J"):
-                raise SystemExit(f"{name}.txt is not a propeller data file")
-            path.write_text(text)
+            save(path, fetch(f"{SITE}/volume-{prop['volume']}/data/{name}.txt"))
+            try:
+                power.read_uiuc(path)
+            except SystemExit:
+                path.unlink()
+                raise
         return f"{prop['name']}/{name}.txt"
 
     with ThreadPoolExecutor(4) as pool:
-        files = list(pool.map(save, prop["files"]))
+        files = list(pool.map(get, prop["files"]))
     description = out / f"{prop['name']}.json"
-    description.write_text(json.dumps({"name": prop["title"], "diameter_in": prop["diameter_in"], "files": files,
-                                       "source": CITATION, "downloaded": time.strftime("%Y-%m-%d")}, indent=2) + "\n")
+    try:
+        old = json.loads(description.read_text()) if description.is_file() else {}
+    except ValueError:
+        raise SystemExit(f"{description} is not valid JSON: correct or delete it")
+    save(description, json.dumps(old | {
+        "name": prop["title"], "diameter_in": prop["diameter_in"], "files": files,
+        "source": CITATION.format(date=time.strftime("%Y-%m-%d"))}, indent=2) + "\n")
     return description
 
 
@@ -134,7 +163,7 @@ def main():
         raise SystemExit(f"not in the database: {', '.join(unknown)}. Search for the size first, such as: props.py 10x7")
     for name in args.get:
         print(download(known[name], args.out))
-    print(f"Cite as: {CITATION}")
+    print("Cite as: " + CITATION.format(date=time.strftime("%Y-%m-%d")))
 
 
 if __name__ == "__main__":
