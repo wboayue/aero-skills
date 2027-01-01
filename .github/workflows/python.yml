@@ -4,13 +4,12 @@ name: Python skills
 on:
   push:
     branches: [main, "ci/**"] # push to a ci/ branch to try changes first
+    # For a new skill, add its folders here and a step below that checks it.
     paths: &paths
       - "skills/aerosandbox/scripts/**"
       - "skills/aerosandbox/examples/**"
       - "skills/cad-aero/scripts/**"
-      - "skills/cad-aero/examples/**"
       - "skills/airframe-structure/scripts/**"
-      - "skills/airframe-structure/examples/**"
       - "skills/propulsion/scripts/**"
       - "skills/propulsion/examples/**"
       - ".github/workflows/python.yml"

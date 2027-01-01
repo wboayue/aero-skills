@@ -1,6 +1,6 @@
 name: SU2
 
-# Builds SU2 from source on clean machines, then runs a case with a known answer. Takes over 10 minutes.
+# Builds SU2 from source on clean machines, then runs a case with a known answer. Takes about 10 minutes.
 on:
   push:
     branches: [main, "ci/**"] # push to a ci/ branch to try changes first

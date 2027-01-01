@@ -70,7 +70,8 @@ export PATH="$HOME/.local/bin:$PATH"     # add this line to your shell's startup
 ```
 
 Monthly checks run the [XFOIL](.github/workflows/xfoil.yml) and [SU2](.github/workflows/su2.yml) installers on clean
-Apple Silicon macOS and x86-64 Ubuntu machines, and check that each solver gives the same result as an earlier run, within a small tolerance.
+Apple Silicon macOS and x86-64 Ubuntu machines, and check that each solver gives the same result as an earlier run,
+within a small tolerance.
 
 ## Run the scripts directly
 
