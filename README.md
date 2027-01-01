@@ -1,26 +1,27 @@
-# aero-skills
+# aircraft-skills
 
-Agent skills for low-speed aircraft aerodynamics, aimed at model aircraft, drones and other small designs.
+Agent skills for designing model aircraft, drones and other small, low-speed aircraft, from aerodynamics to 3D printing.
 
 | Skill | Answers | Tool |
 | --- | --- | --- |
 | [aerosandbox](skills/aerosandbox/SKILL.md) | Is it stable? Where should the CG be? How much trim does it need? | [AeroSandbox](https://github.com/peterdsharpe/AeroSandbox) |
 | [xfoil](skills/xfoil/SKILL.md) | Which airfoil? What are its drag, stall and hinge moments? | [XFOIL](https://web.mit.edu/drela/Public/web/xfoil/) |
 | [su2](skills/su2/SKILL.md) | How much drag do tubes, struts and fairings have, as 2D sections? | [SU2](https://su2code.github.io/) |
+| [print-airframe](skills/print-airframe/SKILL.md) | What will a printed part weigh, where is its CG, and does it fit? | [Bambu Studio](https://github.com/bambulab/BambuStudio), [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) or [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) |
 
 Each skill has a script that runs the tool and flags results that did not converge or settle, plus notes on
 choosing conditions and judging the answer.
 
-Give Claude dimensions, or an airfoil coordinate file for XFOIL and SU2. The skills do not read STEP or other
-CAD files.
+Give Claude dimensions, an airfoil coordinate file for XFOIL and SU2, or STL files for print-airframe. The skills do
+not read STEP or other CAD files.
 
 ## Install
 
 For Claude Code:
 
 ```
-/plugin marketplace add wboayue/aero-skills
-/plugin install aero-skills@aero-skills
+/plugin marketplace add wboayue/aircraft-skills
+/plugin install aircraft-skills@aircraft-skills
 ```
 
 Or copy a folder from `skills/` into `.claude/skills/` in your project, or `~/.claude/skills/` for all projects.
@@ -30,11 +31,14 @@ Then ask a question, such as:
 - Where should I balance a 1 m flying wing with a 25 cm root chord, 15 cm tip chord and tips swept back 10 cm?
 - Is Clark Y or NACA 2412 better for a slow trainer at Re 200,000?
 - Is it worth fairing an 8 mm round strut at 25 m/s?
+- What will this wing panel weigh if I print it in PLA on a Bambu P1S?
 
 ## Requirements
 
-The aerosandbox skill needs only [uv](https://docs.astral.sh/uv/), which installs its Python packages. The other
-two also need their solver, built from the official source:
+The aerosandbox skill needs only [uv](https://docs.astral.sh/uv/), which installs its Python packages. The
+print-airframe skill needs Python 3.10 or later and one of the slicers, installed as usual; it is tested on macOS only,
+with Bambu Studio 2.9, OrcaSlicer 2.5 and PrusaSlicer 2.9. The other two need their solver, built from the official
+source:
 
 | Skill | Also needs | Build tools on macOS | Build tools on Ubuntu |
 | --- | --- | --- | --- |
@@ -45,8 +49,8 @@ Install the build tools with `brew install` or `sudo apt-get install`. macOS als
 tools. Then ask Claude to install XFOIL or SU2, or run the installers yourself:
 
 ```bash
-git clone https://github.com/wboayue/aero-skills.git
-cd aero-skills
+git clone https://github.com/wboayue/aircraft-skills.git
+cd aircraft-skills
 skills/xfoil/scripts/install_xfoil.sh
 skills/su2/scripts/install_su2.sh        # takes several minutes
 ```
@@ -77,4 +81,4 @@ that decides whether an aircraft is safe to fly. Check important results against
 
 ## License
 
-MIT, for the files in this repo. XFOIL, SU2, AeroSandbox and Gmsh have their own licenses and are not included.
+MIT, for the files in this repo. XFOIL, SU2, AeroSandbox, Gmsh and the slicers have their own licenses and are not included.

@@ -1,14 +1,14 @@
 {
-  "name": "aero-skills",
-  "description": "Agent skills for low-speed aircraft aerodynamics.",
+  "name": "aircraft-skills",
+  "description": "Agent skills for designing small, low-speed aircraft.",
   "owner": {
     "name": "Wil Boayue"
   },
   "plugins": [
     {
-      "name": "aero-skills",
+      "name": "aircraft-skills",
       "source": "./",
-      "description": "Aircraft aerodynamics skills for AeroSandbox, XFOIL and SU2."
+      "description": "Small aircraft design: AeroSandbox, XFOIL, SU2 and 3D-print slicing."
     }
   ]
 }
