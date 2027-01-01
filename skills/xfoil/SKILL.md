@@ -46,7 +46,7 @@ uv run $S naca0012 naca2412 clarky mine.dat --re 150000 250000 --cl 0.4 --confir
 uv run $S --all --re 150000 250000 --cl 0.4 --thickness 0.10 0.14 --min-cm -0.03 --confirm 5
 ```
 
-`--all` takes the 2,174 sections in AeroSandbox's copy of the UIUC database, in seconds.
+`--all` takes the 2,174 sections in AeroSandbox's copy of the UIUC database, usually in under 30 seconds.
 
 1. **Work out the conditions first:** the cruise CL is weight / (½ × 1.225 × speed² × wing area), and the Reynolds
    numbers are those of the root and tip. Give `--stall-re` at the stall speed.
@@ -57,13 +57,14 @@ uv run $S --all --re 150000 250000 --cl 0.4 --thickness 0.10 0.14 --min-cm -0.03
    build. Check the trailing edge in particular: many are too thin to print.
 4. **Run `polar.py` on the choice** over the full range of angles, before relying on stall or off-cruise drag.
 
-In a one-off comparison with XFOIL on 145 random sections at Re 60,000 to 400,000, the order was almost the same (rank
-correlation 0.99) and drag differed by less than 5% for nine in ten, 13% at worst. NeuralFoil is trained on XFOIL, so
-this shows that it copies XFOIL well, not that either is right. Maximum lift was within 4% for most of the 19 sections
-where XFOIL showed a clear stall, but 15% too high for one.
+In a one-off comparison with XFOIL on 151 random sections at Re 60,000 to 400,000, the order was almost the same (rank
+correlation 0.99) and drag differed by less than 4% for nine in ten, 9% at worst. NeuralFoil is trained on XFOIL, so
+this shows that it copies XFOIL well, not that either is right. Maximum lift was mostly within 5% of XFOIL's, but up
+to 18% off for a few sections.
 
-Sections where NeuralFoil is unsure of its answer are rejected and counted, often high-lift ones such as S1223. Run
-those with `polar.py`.
+Sections where NeuralFoil is unsure of its cruise drag are rejected and counted, often high-lift ones such as S1223. Run
+those with `polar.py`. A `?` marks a maximum lift that it is unsure of, or where it saw no stall. Angles in the `--json`
+output are from the chord line, so they differ from `polar.py` if a file stores its section at a tilt.
 
 ## Choose the conditions
 
