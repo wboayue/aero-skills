@@ -46,7 +46,7 @@ Then ask a question, such as:
 
 The aerosandbox skill needs only [uv](https://docs.astral.sh/uv/), which installs its Python packages. The cad-aero,
 airframe-structure and propulsion skills need only Python 3.10 or later. The print-airframe skill needs Python 3.10 or later and one of the slicers,
-installed as usual; it is tested on macOS only, with Bambu Studio 2.9, OrcaSlicer 2.5 and PrusaSlicer 2.9. The other
+installed as usual; it is tested on macOS with Bambu Studio 2.9, OrcaSlicer 2.5 and PrusaSlicer 2.9, and on Ubuntu with OrcaSlicer 2.5. The other
 two need their solver, built from the official source:
 
 | Skill | Also needs | Build tools on macOS | Build tools on Ubuntu |
@@ -72,7 +72,8 @@ export PATH="$HOME/.local/bin:$PATH"     # add this line to your shell's startup
 
 Monthly checks run the [XFOIL](.github/workflows/xfoil.yml) and [SU2](.github/workflows/su2.yml) installers on clean
 Apple Silicon macOS and x86-64 Ubuntu machines, and check that each solver gives the same result as an earlier run,
-within a small tolerance.
+within a small tolerance. Another monthly check slices test parts with OrcaSlicer on
+[Ubuntu](.github/workflows/print.yml).
 
 ## Run the scripts directly
 
