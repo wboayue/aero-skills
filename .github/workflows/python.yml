@@ -17,7 +17,7 @@ on:
   pull_request:
     paths: *paths
   schedule:
-    - cron: "37 6 1 * *" # monthly, to catch changes in the Python packages
+    - cron: "37 6 1 * *" # monthly, to catch changes in the Python packages and the UIUC site
   workflow_dispatch:
 
 permissions:
@@ -65,3 +65,11 @@ jobs:
               flight.1.low.level.endurance_min=28.7~1 flight.1.high.level.endurance_min=44.1~1.5 \
               flight.1.low.climb_m_s=1.93~0.1 best.low.top_speed_m_s=21.5~0.5 best.high.top_speed_m_s=27.25~0.5 \
               best.low.range.km=33.1~1 best.high.endurance.minutes=57.1~1.5
+      # Last, so that an outage at UIUC does not skip the other checks.
+      - name: Propeller database download
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        shell: bash
+        run: |
+          python3 skills/propulsion/scripts/props.py --get apce_10x7 apce_11x5.5 --out "$RUNNER_TEMP/props"
+          python3 skills/propulsion/scripts/power.py skills/propulsion/examples/powertrain.json --json \
+            --compare "$RUNNER_TEMP"/props/apce_11x5.5.json | python3 .github/scripts/expect.py 0.static.high.thrust_N=15.6~0.5

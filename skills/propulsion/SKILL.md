@@ -15,7 +15,7 @@ its propeller numbers are made up, so replace them.
 
 ```bash
 P=<this skill's folder>/scripts/power.py
-python3 $P powertrain.json          # add --json for comparing variants
+python3 $P powertrain.json          # add --json for machine-readable output
 ```
 
 - **Motor:** `kv`, `resistance_ohm` and `no_load_a` from the maker, `max_a`, and `count` if there is more than one.
@@ -36,12 +36,23 @@ Resolve every warning, or tell the user what it means.
 Use measured data for the exact propeller. Diameter and pitch alone are not enough: the same size in another
 series behaves differently.
 
-The [UIUC propeller database](https://m-selig.ae.illinois.edu/props/propDB.html) has wind tunnel tests of many small
-propellers. Download the `static` file and all the numbered runs of one propeller, and list them under `"files"`. Cite
-the database in anything published, and do not copy its files into the user's repo without checking its terms.
+The [UIUC propeller database](https://m-selig.ae.illinois.edu/props/propDB.html) has wind tunnel tests of about 250
+small propellers. `scripts/props.py` searches it and downloads what you choose:
+
+```bash
+D=<this skill's folder>/scripts/props.py
+python3 $D apc electric 10x7                            # list matches; words in any order
+python3 $D --get apce_10x7 apce_11x5.5 --out props      # writes props/apce_10x7.json and its data files
+```
+
+Then set `"prop": "props/apce_10x7.json"` in the powertrain file, and add the maker's `max_rpm` to the propeller's file.
+The site states no license, so cite the database in anything published, and do not commit its files to a public repo.
+
+For data from elsewhere, describe the propeller in the powertrain file or in a JSON file of its own:
 
 ```json
-"prop": {"diameter_in": 11, "files": ["apce_11x5.5_static_kt0467.txt", "apce_11x5.5_kt0471_6002.txt"]}
+{"name": "My prop", "diameter_in": 10, "static": [[3000, 0.095, 0.040]],
+ "runs": [{"rpm": 5000, "rows": [[0.2, 0.088, 0.041], [0.6, 0.030, 0.025]]}]}
 ```
 
 - APC publishes performance files for its propellers too. They are calculated, not measured. Convert them to `static`
@@ -51,6 +62,22 @@ the database in anything published, and do not copy its files into the user's re
   than 10% past it. In one comparison, bench
   torque near 10,000 RPM was up to a third higher than that, so current is underestimated there.
 - Set `max_rpm` from the propeller maker's limit. Slow-flyer propellers have a much lower one.
+
+## Compare propellers
+
+```bash
+python3 $P powertrain.json --compare props/*.json --sort range     # or endurance, speed, climb, thrust
+```
+
+Each propeller is run on the same aircraft, motor and battery, and ranked by its pessimistic case.
+
+1. Get a few sizes around the motor maker's suggestion, all from one series first: data from one source compares best.
+2. Drop any that are over a limit, or whose climb at low speed is poor. High pitch ranks well on speed and range, and can
+   leave too little thrust for launch.
+3. Treat gaps under about 10% as ties, or 20% if the data comes from different sources. These are rules of thumb.
+   Choose between those on ground clearance, noise and what can be bought.
+4. Read the notes. "Extrapolated: cruise" means that the flight time and range go beyond what was measured.
+5. Run the choice alone, for its full table and warnings. The comparison keeps the aircraft's mass the same.
 
 ## Get a wattmeter reading
 

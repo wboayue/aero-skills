@@ -2,7 +2,8 @@
 """Static thrust, current, endurance, top speed and climb of an electric aircraft.
 
     power.py powertrain.json
-    power.py powertrain.json --json          # for comparing variants
+    power.py powertrain.json --compare props/*.json --sort range    # the same aircraft with other propellers
+    power.py powertrain.json --json
 
 See examples/powertrain.json for the format. Every result is a range: "low" is pessimistic (derated motor, more
 speed controller loss, more drag), "high" is optimistic. A "reading" from a wattmeter narrows the motor's part of it.
@@ -22,6 +23,7 @@ KV_FACTOR, RESISTANCE_FACTOR = 0.94, 2.5
 # above, so it does not count the resistance twice.
 ESC_EFFICIENCY = {"low": 0.90, "high": 1.0}
 CASES = ("low", "high")
+LOUD_TIPS = 0.65  # Mach number
 
 
 def between(points, x):
@@ -49,7 +51,10 @@ def read_uiuc(path):
     header = lines[0][0].upper() if lines else ""
     if header not in ("RPM", "J"):
         raise SystemExit(f"{path}: not a UIUC static (RPM CT CP) or wind tunnel (J CT CP eta) file")
-    rows = [[float(value) for value in line[:3]] for line in lines[1:]]
+    try:
+        rows = [[float(line[i]) for i in range(3)] for line in lines[1:]]
+    except (IndexError, ValueError):
+        raise SystemExit(f"{path}: every row needs three numbers")
     if header == "RPM":
         return "static", rows
     rpm = re.search(r"_(\d+)$", path.stem)
@@ -307,15 +312,19 @@ def flight(power, drags, mass, flags):
             climb = (power.most(case, speed)["thrust_N"] - drag) * speed / (mass * G)
             row[case] = {"drag_N": drag, "climb_m_s": climb, "level": point}
             if point:
-                flags.add(f"level flight at {speed:g} m/s", point["rpm"], speed)
+                flags.add("level flight", f"level flight at {speed:g} m/s", point["rpm"], speed)
             else:
                 warnings.append(f"{speed:g} m/s: cannot hold level flight in the {case} case")
         table.append(row)
     best = {case: best_speeds(power, case, curve[case], speeds[0], speeds[-1]) for case in CASES}
     for case in CASES:
+        for key in ("endurance", "range"):
+            if key in best[case]:
+                speed = best[case][key]["speed_m_s"]
+                flags.add("cruise", f"best {key}", power.level(case, speed, curve[case](speed))["rpm"], speed)
         top = best[case]["top_speed_m_s"]
         if top:
-            flags.add("top speed", power.most(case, top)["rpm"], top)
+            flags.add("top speed", "top speed", power.most(case, top)["rpm"], top)
             if top > 1.1 * speeds[-1]:
                 warnings.append(f"top speed ({case}) is past the fastest drag point, {speeds[-1]:g} m/s: add faster "
                                 "speeds and rerun")
@@ -323,18 +332,30 @@ def flight(power, drags, mass, flags):
 
 
 class DataFlags:
-    """The worst departure from the prop data in each part of the results."""
+    """The worst departure from the prop data in each part of the results, and which kinds of result it affects."""
 
     def __init__(self, prop):
-        self.prop, self.worst = prop, {}
+        self.prop, self.worst, self.kinds = prop, {}, set()
 
-    def add(self, where, rpm, speed):
+    def add(self, kind, where, rpm, speed):
         found = self.prop.outside(rpm, speed)
+        if found:
+            self.kinds.add(kind)
         if found and found[0] > self.worst.get(where, (0,))[0]:
             self.worst[where] = found
 
     def warnings(self):
         return [f"{where}: {text}" for where, (_, text) in self.worst.items()]
+
+
+def load_prop(spec, folder):
+    """A propeller's description and the folder its files are relative to. It may be the name of a JSON file."""
+    if not isinstance(spec, str):
+        return spec, folder
+    path = folder / spec
+    if not path.is_file():
+        raise SystemExit(f"no such prop file: {path}")
+    return json.loads(path.read_text()), path.resolve().parent
 
 
 def check_reading(reading, prop, motor):
@@ -351,29 +372,33 @@ def check_reading(reading, prop, motor):
     return ratio, warnings
 
 
-def check_limits(spec, highest, tip_mach):
-    """Warnings for the highest loads at full throttle on a fresh battery."""
-    motor, esc, battery, prop = spec["motor"], spec.get("esc", {}), spec["battery"], spec["prop"]
+def check_limits(spec, prop, highest, tip_mach):
+    """What is over its limit at full throttle on a fresh battery, what has no limit, and warnings."""
+    motor, esc, battery = spec["motor"], spec.get("esc", {}), spec["battery"]
     amps = max(row["amps"] for row in highest)
     checks = [("motor current", amps, motor.get("max_a"), "A"),
               ("speed controller current", amps, esc.get("max_a"), "A"),
               ("battery current", max(row["pack_amps"] for row in highest),
                battery.get("max_c", 0) * battery["capacity_ah"], "A"),
               ("prop speed", max(row["rpm"] for row in highest), prop.get("max_rpm"), "RPM")]
-    warnings = []
-    for name, value, maximum, unit in checks:
+    over, unchecked, warnings = [], [], []
+    for name, reached, maximum, unit in checks:
         if not maximum:
+            unchecked.append(name)
             warnings.append(f"no limit given for {name}, so it was not checked")
-        elif value > maximum:
-            warnings.append(f"{name} reaches {value:.0f} {unit}, over its {maximum:.0f} {unit} limit")
-    if tip_mach > 0.65:
+        elif reached > maximum:
+            over.append(name)
+            warnings.append(f"{name} reaches {reached:.0f} {unit}, over its {maximum:.0f} {unit} limit")
+    if tip_mach > LOUD_TIPS:
         warnings.append(f"prop tips reach Mach {tip_mach:.2f}: noisy, and the prop data may no longer apply")
-    return warnings
+    return over, unchecked, warnings
 
 
-def analyze(spec, folder):
+def analyze(spec, folder, reading_prop=True):
+    """All results for one aircraft. `reading_prop` is False if the wattmeter reading used another propeller."""
     battery, reading = spec["battery"], spec["motor"].get("reading")
-    prop, motor = Prop(spec["prop"], folder), motors(spec["motor"])
+    prop_spec, prop_folder = load_prop(spec["prop"], folder)
+    prop, motor = Prop(prop_spec, prop_folder), motors(spec["motor"])
     mass, drags, warnings = airframe(spec, folder)
     cells, capacity = battery["cells"], battery["capacity_ah"]
     sag = battery.get("resistance_ohm")
@@ -383,9 +408,11 @@ def analyze(spec, folder):
     power = Powertrain(prop, motor, spec["motor"].get("count", 1), cells * battery.get("full_cell_v", 4.2),
                        cells * battery.get("average_cell_v", 3.7), sag, battery.get("usable", 0.8) * capacity,
                        spec.get("other_watts", 0))
-    result = {"mass_kg": mass, "pack_resistance_ohm": sag, "motor": {
+    result = {"prop": prop_spec.get("name"), "mass_kg": mass, "pack_resistance_ohm": sag, "motor": {
         case: dict(zip(("kv", "resistance_ohm", "no_load_a"), motor[case])) for case in CASES}}
-    if reading:
+    if reading and not reading_prop:
+        warnings.append("the range leaves out the prop data's own error: allow another 20%")
+    elif reading:
         result["reading_torque_over_prop_data"], found = check_reading(reading, prop, motor["low"])
         warnings += found
     else:
@@ -405,20 +432,86 @@ def analyze(spec, folder):
     elif drags:
         warnings.append("only static prop data, so flight was skipped: thrust falls with speed")
     for speed, row in highest:
-        flags.add("full throttle in flight, current may be underestimated" if speed else
-                  "static thrust, current may be underestimated", row["rpm"], speed)
+        kind, where = ("climb and current", "full throttle in flight") if speed else ("static thrust", "static thrust")
+        flags.add(kind, f"{where}, current may be underestimated", row["rpm"], speed)
     warnings += flags.warnings()
     result["highest_tip_mach"] = max(
         math.hypot(row["rpm"] / 60 * math.pi * prop.diameter, speed) for speed, row in highest) / SOUND
-    warnings += check_limits(spec, [row for _, row in highest], result["highest_tip_mach"])
-    return result | {"warnings": warnings}
+    result["highest_amps"] = max(row["amps"] for _, row in highest)
+    result["past_prop_data"] = sorted(flags.kinds)
+    result["over_limit"], result["unchecked"], found = check_limits(
+        spec, prop_spec, [row for _, row in highest], result["highest_tip_mach"])
+    return result | {"warnings": warnings + found}
+
+
+# What --sort can rank by: where to find it in one case's results.
+SORTS = {"endurance": lambda r, case: r["best"][case].get("endurance", {}).get("minutes"),
+         "range": lambda r, case: r["best"][case].get("range", {}).get("km"),
+         "speed": lambda r, case: r["best"][case]["top_speed_m_s"],
+         "climb": lambda r, case: r["flight"][0][case]["climb_m_s"],
+         "thrust": lambda r, case: r["static"][case]["thrust_N"]}
+
+
+def ranked_value(result, sort, case):
+    """The number --sort ranks by, or None if there is no such result."""
+    return SORTS[sort](result, case) if sort == "thrust" or "best" in result else None
+
+
+def compare(spec, folder, paths, sort):
+    """The same aircraft with each propeller, best first by the pessimistic case, then the optimistic one."""
+    rows = []
+    for path in paths:
+        try:
+            result = analyze(spec | {"prop": str(path.resolve())}, folder, reading_prop=False)
+        except SystemExit as error:
+            raise SystemExit(f"{path}: {error}")
+        rows.append(result | {"prop": result["prop"] or path.stem, "file": str(path)})
+
+    def order(row):
+        found = [ranked_value(row, sort, case) for case in CASES]
+        return [math.inf if x is None else -x for x in found]  # No result comes last, even after a negative one.
+    return sorted(rows, key=order)
+
+
+def notes(row, rows):
+    """What to know before choosing this propeller."""
+    found = [f"over limit: {', '.join(row['over_limit'])}"] if row["over_limit"] else []
+    # A limit missing for every propeller is a shared warning instead.
+    unchecked = [name for name in row["unchecked"] if any(name not in other["unchecked"] for other in rows)]
+    found += [f"no limit given: {', '.join(unchecked)}"] if unchecked else []
+    found += [f"tips at Mach {row['highest_tip_mach']:.2f}"] if row["highest_tip_mach"] > LOUD_TIPS else []
+    shown = [kind for kind in row["past_prop_data"] if kind != "level flight"]  # The table has no column for it.
+    return "; ".join(found + ([f"extrapolated: {', '.join(shown)}"] if shown else []))
+
+
+def report_comparison(rows, sort):
+    def column(row, key, digits=1):
+        return pair(*(ranked_value(row, key, case) for case in CASES), digits)
+
+    print(f"Best {sort} first. Each range is the pessimistic case, then the optimistic one.\n")
+    wide = max(len(row["prop"]) for row in rows) + 2
+    print(f"{'prop':<{wide}}{'minutes':>12}{'km':>12}{'top m/s':>14}{'climb m/s':>13}{'static N':>14}{'max A':>7}"
+          "  notes")
+    for row in rows:
+        print(f"{row['prop']:<{wide}}{column(row, 'endurance', 0):>12}{column(row, 'range', 0):>12}"
+              f"{column(row, 'speed'):>14}{column(row, 'climb'):>13}{column(row, 'thrust'):>14}"
+              f"{row['highest_amps']:7.0f}  {notes(row, rows)}")
+    slowest = next((row["flight"][0]["speed_m_s"] for row in rows if "flight" in row), None)
+    if slowest:
+        print(f"\nClimb is at {slowest:g} m/s, the slowest drag point.")
+    shared = [text for text in rows[0]["warnings"] if all(text in row["warnings"] for row in rows)]
+    for text in shared:
+        print("WARNING: " + text)
+    print("Treat gaps under 10% as ties, or under 20% if the data comes from different sources. Run the best ones alone"
+          "\nto see all their warnings. The mass is kept the same for every prop.")
+
+
+def pair(low, high, digits=1):
+    low, high = ("none" if x is None else f"{x:.{digits}f}" for x in (low, high))
+    return low if low == high else f"{low} - {high}"
 
 
 def report(result):
-    def pair(low, high, digits=1):
-        low, high = ("none" if x is None else f"{x:.{digits}f}" for x in (low, high))
-        return low if low == high else f"{low} - {high}"
-
     low, high = (result["static"][case] for case in CASES)
     print(f"Mass {result['mass_kg']:.3f} kg. Each range is the pessimistic case, then the optimistic one.\n")
     print("Full throttle, standing still, fresh battery")
@@ -452,9 +545,20 @@ def report(result):
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("powertrain", type=Path)
+    parser.add_argument("--compare", type=Path, nargs="+", metavar="PROP", 
+                        help="prop files, such as those from props.py")
+    parser.add_argument("--sort", choices=list(SORTS), help="what --compare ranks by; endurance if not given")
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
-    result = analyze(json.loads(args.powertrain.read_text()), args.powertrain.resolve().parent)
+    if args.sort and not args.compare:
+        parser.error("--sort needs --compare")
+    spec, folder = json.loads(args.powertrain.read_text()), args.powertrain.resolve().parent
+    if args.compare:
+        sort = args.sort or "endurance"
+        rows = compare(spec, folder, args.compare, sort)
+        print(json.dumps(rows, indent=2)) if args.json else report_comparison(rows, sort)
+        return
+    result = analyze(spec, folder)
     print(json.dumps(result, indent=2)) if args.json else report(result)
 
 

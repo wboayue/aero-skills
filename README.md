@@ -11,7 +11,7 @@ Agent skills for designing model aircraft, drones and other small, low-speed air
 | [su2](skills/su2/SKILL.md) | How much drag do tubes, struts and fairings have, as 2D sections? | [SU2](https://su2code.github.io/) |
 | [cad-aero](skills/cad-aero/SKILL.md) | Does the CAD model match the aircraft that was analyzed? Where does it balance? | Any CAD program that exports STL |
 | [airframe-structure](skills/airframe-structure/SKILL.md) | Is the spar strong enough? How many g can the wing take? | Beam estimates, no extra program |
-| [propulsion](skills/propulsion/SKILL.md) | How long and how fast will it fly? Which motor, prop and battery? | Motor and prop model, no extra program |
+| [propulsion](skills/propulsion/SKILL.md) | How long and how fast will it fly? Which motor, prop and battery? | Motor and prop model, with data from the [UIUC propeller database](https://m-selig.ae.illinois.edu/props/propDB.html) |
 | [print-airframe](skills/print-airframe/SKILL.md) | What will a printed part weigh, where is its CG, and does it fit? | [Bambu Studio](https://github.com/bambulab/BambuStudio), [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) or [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) |
 
 Each skill has a script that runs the tool and flags results that did not converge or settle, plus notes on
@@ -40,6 +40,7 @@ Then ask a question, such as:
 - Is an 8 mm carbon tube enough for this wing at 30 m/s?
 - Is this CAD model stable, and where should the battery go?
 - How long will this fly on a 3S 4000 mAh battery, and how fast?
+- Which 9 to 11 inch APC prop gives this wing the most range?
 - What will this wing panel weigh if I print it in PLA on a Bambu P1S?
 
 ## Requirements
