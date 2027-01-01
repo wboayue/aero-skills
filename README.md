@@ -35,6 +35,7 @@ Then ask a question, such as:
 
 - Where should I balance a 1 m flying wing with a 25 cm root chord, 15 cm tip chord and tips swept back 10 cm?
 - Is Clark Y or NACA 2412 better for a slow trainer at Re 200,000?
+- Which 10-14% thick airfoil has the least drag for my flying wing?
 - Is it worth fairing an 8 mm round strut at 25 m/s?
 - Is an 8 mm carbon tube enough for this wing at 30 m/s?
 - Is this CAD model stable, and where should the battery go?
@@ -50,7 +51,7 @@ two need their solver, built from the official source:
 
 | Skill | Also needs | Build tools on macOS | Build tools on Ubuntu |
 | --- | --- | --- | --- |
-| xfoil | Python 3.10 or later, XFOIL | `gcc libx11` | `gfortran gcc make libx11-dev` |
+| xfoil | Python 3.10 or later, XFOIL; uv to compare airfoils | `gcc libx11` | `gfortran gcc make libx11-dev` |
 | su2 | uv, SU2 | `open-mpi pkgconf` | `g++ libopenmpi-dev openmpi-bin pkg-config libglu1-mesa libxrender1 libxcursor1 libxft2 libxinerama1` |
 
 Install the build tools with `brew install` or `sudo apt-get install`. macOS also needs the Xcode command line
@@ -80,6 +81,7 @@ From a clone of this repo:
 ```bash
 uv run skills/aerosandbox/scripts/stability.py skills/aerosandbox/examples/flying_wing.json
 python3 skills/xfoil/scripts/polar.py naca0012 --re 500000 --alpha 0 12 1
+uv run skills/xfoil/scripts/screen.py naca0012 naca2412 clarky --re 200000 --cl 0.4
 python3 skills/propulsion/scripts/power.py skills/propulsion/examples/powertrain.json
 uv run skills/su2/scripts/section.py naca0028:0.060 --speed 45 --out /tmp/fairing   # a new or empty folder
 ```

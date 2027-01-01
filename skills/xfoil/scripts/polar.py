@@ -7,13 +7,20 @@
 import argparse
 import json
 import math
-import os
 import re
 import shutil
 import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+
+MISSING = "xfoil not found on PATH or in ~/.local/bin; run scripts/install_xfoil.sh from this skill"
+
+
+def executable():
+    """XFOIL's path, also looking in the installer's folder in case it is not on PATH yet."""
+    return shutil.which("xfoil") or shutil.which("xfoil", path=str(Path.home() / ".local/bin"))
 
 
 def read_coordinates(path):
@@ -86,10 +93,9 @@ def read_polar(path):
 def run(airfoil, re_number, alpha=(-4, 14, 0.5), ncrit=9, mach=0.0, xtr=(1, 1), flap=None,
         panels=200, iterations=100, timeout=60):
     """Return {'points', 'missing' angles, 'timed_out', 'cl_max'}. `airfoil` is 'naca0012' or a .dat path."""
-    # The installer's folder, in case it is not on PATH yet.
-    os.environ["PATH"] += os.pathsep + str(Path.home() / ".local/bin")
-    if not shutil.which("xfoil"):
-        raise SystemExit("xfoil not found on PATH or in ~/.local/bin; run scripts/install_xfoil.sh from this skill")
+    program = executable()
+    if not program:
+        raise SystemExit(MISSING)
     is_naca = re.fullmatch(r"(?i)naca ?\d{4,5}", airfoil)
     coordinates = None if is_naca else read_coordinates(airfoil)
     branches = sweep(*alpha)
@@ -102,7 +108,7 @@ def run(airfoil, re_number, alpha=(-4, 14, 0.5), ncrit=9, mach=0.0, xtr=(1, 1), 
         script = commands(airfoil, re_number, branches, ncrit, mach, xtr, flap, panels, iterations)
         timed_out = False
         try:
-            done = subprocess.run(["xfoil"], input=script, cwd=folder, capture_output=True,
+            done = subprocess.run([program], input=script, cwd=folder, capture_output=True,
                                   text=True, timeout=timeout)
             log = done.stdout + done.stderr
         except subprocess.TimeoutExpired:

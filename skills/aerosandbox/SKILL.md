@@ -65,7 +65,7 @@ the propulsion skill. For stall speed:
 | Neutral point, trim, fins | `VortexLatticeMethod` | AeroBuildup misplaces elevon lift on flying wings |
 | Friction drag, stall, large angles | `AeroBuildup` | The lattice is inviscid and never stalls |
 | Fuselage moments | `AeroBuildup` on the fuselage alone | The lattice only sees lifting surfaces |
-| Airfoil comparison | `Airfoil(...).get_aero_from_neuralfoil(alpha_deg=..., Re=...)` | Fast screening; use the xfoil skill for polars, transition and hinge moments |
+| Airfoil comparison | `screen.py` in the xfoil skill, or `Airfoil(...).get_aero_from_neuralfoil(alpha_deg=..., Re=...)` | Fast screening; use the xfoil skill for polars, transition and hinge moments |
 | Second opinion on stability | `asb.AVL` | Needs a separate `avl` executable |
 
 None of them model struts, landing gear, motor pods, gaps or cooling. Add those as CD × area, with section
