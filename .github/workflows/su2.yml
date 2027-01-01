@@ -1,0 +1,54 @@
+name: SU2
+
+# Builds SU2 from source on clean machines, then runs a case with a known answer. Takes over 10 minutes.
+on:
+  push:
+    branches: [main, "ci/**"] # push to a ci/ branch to try changes first
+    paths: &paths
+      - "skills/su2/scripts/**"
+      - ".github/workflows/su2.yml"
+      - ".github/scripts/expect.py"
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: "27 6 1 * *" # monthly, to catch changes in the downloads and compilers
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  su2:
+    name: SU2 on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install open-mpi pkgconf
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        # Gmsh needs the graphics libraries even without a window.
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y g++ libopenmpi-dev openmpi-bin pkg-config \
+            libglu1-mesa libxrender1 libxcursor1 libxft2 libxinerama1
+      - name: Build and install SU2
+        run: |
+          skills/su2/scripts/install_su2.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Fairing drag
+        shell: bash
+        run: |
+          uv run skills/su2/scripts/section.py naca0028:0.060 --speed 45 --ranks 2 --out "$RUNNER_TEMP/case" |
+            python3 .github/scripts/expect.py CD=0.0238~0.0007 CL=0~0.005 settled=1~0

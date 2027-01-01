@@ -69,8 +69,8 @@ Both put their programs in `~/.local/bin`, which must be on your `PATH`:
 export PATH="$HOME/.local/bin:$PATH"     # add this line to your shell's startup file
 ```
 
-A [monthly check](.github/workflows/installers.yml) runs both installers on clean Apple Silicon macOS and x86-64
-Ubuntu machines, and checks that each solver gives the same result as an earlier run, within a small tolerance.
+Monthly checks run the [XFOIL](.github/workflows/xfoil.yml) and [SU2](.github/workflows/su2.yml) installers on clean
+Apple Silicon macOS and x86-64 Ubuntu machines, and check that each solver gives the same result as an earlier run, within a small tolerance.
 
 ## Run the scripts directly
 

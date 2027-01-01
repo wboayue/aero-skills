@@ -1,0 +1,68 @@
+name: Python skills
+
+# Checks the skills that need no build: aerosandbox, cad-aero, airframe-structure and propulsion.
+on:
+  push:
+    branches: [main, "ci/**"] # push to a ci/ branch to try changes first
+    paths: &paths
+      - "skills/aerosandbox/scripts/**"
+      - "skills/aerosandbox/examples/**"
+      - "skills/cad-aero/scripts/**"
+      - "skills/cad-aero/examples/**"
+      - "skills/airframe-structure/scripts/**"
+      - "skills/airframe-structure/examples/**"
+      - "skills/propulsion/scripts/**"
+      - "skills/propulsion/examples/**"
+      - ".github/workflows/python.yml"
+      - ".github/scripts/**"
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: "37 6 1 * *" # monthly, to catch changes in the Python packages
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scripts:
+    name: Python skills
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+      - name: Example flying wing
+        shell: bash
+        run: |
+          uv run skills/aerosandbox/scripts/stability.py skills/aerosandbox/examples/flying_wing.json --margin 0.10 --json |
+            python3 .github/scripts/expect.py static_margin=0.10~0.001 cg_x_m=0.0862~0.0005
+      - name: Wing measured from CAD
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/tapered_wing.py" wing.stl
+          echo '{"name": "Test", "speeds_m_s": [15], "surfaces": [{"name": "Wing", "stl": "wing.stl"}],
+            "masses": [{"name": "All", "g": 1200, "x_mm": 80}]}' > aircraft.json
+          python3 "$GITHUB_WORKSPACE/skills/cad-aero/scripts/from_cad.py" aircraft.json --out measured
+          python3 "$GITHUB_WORKSPACE/.github/scripts/expect.py" surfaces.0.sections.0.chord=0.25~0.0003 \
+            surfaces.0.sections.1.chord=0.17~0.0003 surfaces.0.sections.1.le.0=0.12~0.0003 \
+            surfaces.0.sections.1.le.1=0.5~0.0001 surfaces.0.sections.1.twist_deg=0~0.05 cg_x_m=0.08~0.0001 < measured/plane.json
+      - name: Wing structure against textbook results
+        run: python3 .github/scripts/check_structure.py
+      - name: Propulsion against hand calculations and bench readings
+        run: python3 .github/scripts/check_propulsion.py
+      - name: Flight time from the example's calculated drag
+        shell: bash
+        run: |
+          uv run skills/aerosandbox/scripts/stability.py skills/aerosandbox/examples/flying_wing.json --json > "$RUNNER_TEMP/stability.json"
+          python3 -c "import json; d = json.load(open('skills/propulsion/examples/powertrain.json')); del d['drag'], d['mass_kg']; print(json.dumps(d | {'stability': 'stability.json'}))" > "$RUNNER_TEMP/powertrain.json"
+          python3 skills/propulsion/scripts/power.py "$RUNNER_TEMP/powertrain.json" --json |
+            python3 .github/scripts/expect.py mass_kg=1.5~0.001 flight.1.low.drag_N=1.714~0.03 flight.1.high.drag_N=1.128~0.03 \
+              flight.1.low.level.endurance_min=28.7~1 flight.1.high.level.endurance_min=44.1~1.5 \
+              flight.1.low.climb_m_s=1.93~0.1 best.low.top_speed_m_s=21.5~0.5 best.high.top_speed_m_s=27.25~0.5 \
+              best.low.range.km=33.1~1 best.high.endurance.minutes=57.1~1.5

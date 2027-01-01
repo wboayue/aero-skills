@@ -1,0 +1,62 @@
+name: XFOIL
+
+# Builds XFOIL from source on clean machines, then runs cases with known answers.
+on:
+  push:
+    branches: [main, "ci/**"] # push to a ci/ branch to try changes first
+    paths: &paths
+      - "skills/xfoil/scripts/**"
+      - ".github/workflows/xfoil.yml"
+      - ".github/scripts/expect.py"
+      - ".github/scripts/naca0012.py"
+  pull_request:
+    paths: *paths
+  schedule:
+    - cron: "17 6 1 * *" # monthly, to catch changes in the downloads and compilers
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  xfoil:
+    name: XFOIL on ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install build tools (macOS)
+        if: runner.os == 'macOS'
+        run: brew install gcc libx11
+      - name: Install build tools (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gfortran gcc make libx11-dev
+      - name: Build and install XFOIL
+        run: |
+          skills/xfoil/scripts/install_xfoil.sh
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: Clean airfoil
+        shell: bash
+        run: |
+          python3 skills/xfoil/scripts/polar.py naca0012 --re 500000 --alpha 0 4 4 --json |
+            python3 .github/scripts/expect.py points.0.CL=0~0.001 points.0.CD=0.0062~0.0003 \
+              points.1.CL=0.479~0.01 points.1.CD=0.0090~0.0004
+      - name: Deflected flap
+        shell: bash
+        run: |
+          python3 skills/xfoil/scripts/polar.py naca0012 --re 500000 --alpha 0 1 1 --flap 0.75 5 --json |
+            python3 .github/scripts/expect.py points.0.CL=0.356~0.01 points.0.Chinge=0.0048~0.0003
+      - name: Deflected flap, coordinate file without a name
+        shell: bash
+        run: |
+          python3 .github/scripts/naca0012.py > "$RUNNER_TEMP/plain.dat"
+          python3 skills/xfoil/scripts/polar.py "$RUNNER_TEMP/plain.dat" --re 500000 --alpha 0 1 1 --flap 0.75 5 --json |
+            python3 .github/scripts/expect.py points.0.CL=0.356~0.02 points.0.Chinge=0.0048~0.0005
