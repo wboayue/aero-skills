@@ -85,10 +85,10 @@ uv run skills/su2/scripts/section.py naca0028:0.060 --speed 45 --out /tmp/fairin
 
 ## Limits
 
-These are estimates for early design. Strength is a simple beam estimate for the wing only. Flight
-time and top speed are ranges, not yet checked against a real flight. Flutter,
-control in gusts and much else that decides whether an aircraft is safe to fly are not calculated. Check important
-results against test data, and load-test a wing before flying it.
+These are estimates for early design. Strength is a simple beam estimate for the wing only. Flight time and top speed
+are ranges, not yet checked against a real flight. Flutter, control in gusts and much else that decides whether an
+aircraft is safe to fly are not calculated. Check important results against test data, and load-test a wing before
+flying it.
 
 ## License
 

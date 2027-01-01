@@ -11,6 +11,7 @@ import argparse
 import json
 import math
 import re
+from dataclasses import dataclass
 from pathlib import Path
 
 RHO, G, SOUND = 1.225, 9.80665, 340.0
@@ -86,8 +87,6 @@ class Prop:
             if self.static and min(row[0] for row in rows) > 0:
                 rows.append([0.0, *between(self.static, rpm)])
             self.runs.append((rpm, merge(rows)))
-        measured = [row[0] for row in self.static] + [rpm for rpm, _ in self.runs]
-        self.rpm_range = min(measured), max(measured)
 
     def coefficients(self, rpm, speed):
         j = speed / (rpm / 60 * self.diameter)
@@ -97,10 +96,14 @@ class Prop:
 
     @staticmethod
     def at_ratio(rows, j):
-        if j > rows[-1][0] and len(rows) > 1:  # Continue the last slope: thrust keeps falling and turns negative.
-            (x0, *a), (x1, *b) = rows[-2:]
-            thrust, power = (q + (q - p) * (j - x1) / (x1 - x0) for p, q in zip(a, b))
-            return [thrust, max(power, 0.0)]
+        last = rows[-1]
+        if j > last[0] and len(rows) > 1:
+            # Continue the last slope: thrust keeps falling and turns negative. Points closer than 0.05 apart, as from
+            # repeated runs, would give a wild slope.
+            first = next((row for row in reversed(rows) if row[0] <= last[0] - 0.05), rows[0])
+            thrust, power = ((q - p) / (last[0] - first[0]) for p, q in zip(first[1:], last[1:]))
+            past = j - last[0]
+            return [last[1] + min(thrust, 0.0) * past, max(last[2] + power * past, 0.0)]
         return between(rows, j)
 
     def loads(self, rpm, speed):
@@ -110,13 +113,20 @@ class Prop:
         return thrust * RHO * n**2 * self.diameter**4, power * RHO * n**2 * self.diameter**5 / (2 * math.pi)
 
     def outside(self, rpm, speed):
-        """What lies outside the measured data, or None."""
-        low, high = self.rpm_range
+        """How far outside the measured data this is, as (ratio, text), or None. Up to 10% in RPM is let through."""
+        measured = [row[0] for row in self.static] if speed == 0 and self.static else [run for run, _ in self.runs]
+        low, high = min(measured), max(measured)
         if not 0.9 * low <= rpm <= 1.1 * high:
-            return f"{rpm:.0f} RPM is outside the prop data ({low:.0f}-{high:.0f})"
-        j = speed / (rpm / 60 * self.diameter)
-        if speed and j > max(rows[-1][0] for _, rows in self.runs):
-            return f"advance ratio {j:.2f} is past the prop data"
+            kind = "static" if speed == 0 else "wind tunnel"
+            return max(rpm / high, low / rpm), f"{rpm:.0f} RPM is outside the {kind} prop data ({low:.0f}-{high:.0f})"
+        if speed:
+            j = speed / (rpm / 60 * self.diameter)
+            # Only the runs on either side of this RPM are used.
+            below = [rows for run, rows in self.runs if run <= rpm][-1:]
+            above = [rows for run, rows in self.runs if run >= rpm][:1]
+            end = min(rows[-1][0] for rows in below + above)
+            if j > end:
+                return j / end, f"advance ratio {j:.2f} is past the prop data near {rpm:.0f} RPM, which ends at {end:.2f}"
         return None
 
 
@@ -131,11 +141,14 @@ def motors(spec):
     if not reading:
         return {"low": (KV_FACTOR * kv, RESISTANCE_FACTOR * resistance, idle), "high": (kv, resistance, idle)}
     # One full-throttle reading cannot give both, so hold Kv and put the rest of the shortfall into the resistance.
-    solved = (reading["volts"] - reading["rpm"] / (KV_FACTOR * kv)) / reading["amps"]
-    if solved <= 0:
-        raise SystemExit(f"the reading does not fit a {kv:g} Kv motor: {reading['rpm']:g} RPM is too fast for "
-                         f"{reading['volts']:g} V. Check the Kv, the RPM's blade count, and that volts are under load")
-    return dict.fromkeys(CASES, (KV_FACTOR * kv, solved, idle))
+    volts, amps, rpm = (reading[key] for key in ("volts", "amps", "rpm"))
+    solved_kv, solved = KV_FACTOR * kv, (volts - rpm / (KV_FACTOR * kv)) / amps
+    if solved < resistance:  # Better than that: the motor is near its nameplate, so hold the resistance instead.
+        solved_kv, solved = rpm / max(volts - amps * resistance, 1e-9), resistance
+        if solved_kv > 1.1 * kv:
+            raise SystemExit(f"the reading does not fit a {kv:g} Kv motor: {rpm:g} RPM is too fast for {volts:g} V. "
+                             "Check the Kv, the RPM's blade count, and that volts are under load")
+    return dict.fromkeys(CASES, (solved_kv, solved, idle))
 
 
 def solve_rising(function, low, high):
@@ -196,13 +209,14 @@ def drag_curve(points):
         i = next((i for i in range(1, len(points)) if speed <= points[i][0]), len(points) - 1)
         (v0, d0), (v1, d1) = points[i - 1:i + 1]
         a = (d1 * v1**2 - d0 * v0**2) / (v1**4 - v0**4)
-        return a * speed**2 + (d0 - a * v0**2) * v0**2 / speed**2
+        fitted = a * speed**2 + (d0 - a * v0**2) * v0**2 / speed**2
+        return max(fitted, d1) if speed > points[-1][0] else fitted  # Past the points it never falls.
     return drag
 
 
 def airframe(spec, folder):
-    """Mass and, for each case, drag points with the extra drag area added."""
-    mass, rows = spec.get("mass_kg"), spec.get("drag", [])
+    """Mass, drag points for each case with the extra drag area added, and warnings."""
+    mass, rows, warnings = spec.get("mass_kg"), spec.get("drag", []), []
     if "stability" in spec:
         path = folder / spec["stability"]
         if not path.is_file():
@@ -213,150 +227,200 @@ def airframe(spec, folder):
                              "stability.py with --mass")
         mass = result["mass_kg"]
         rows = [[p["speed_m_s"], *p["clean_drag_N"]] for p in result["trim"] if p.get("clean_drag_N")]
+        missing = [f"{p['speed_m_s']:g}" for p in result["trim"] if not p.get("clean_drag_N")]
+        if missing:
+            warnings.append(f"the stability file has no drag at {', '.join(missing)} m/s, so those speeds were left out")
     if mass is None:
         raise SystemExit("the file needs mass_kg, or a \"stability\" file")
-    if rows and len({row[0] for row in rows}) < 2:
-        raise SystemExit("drag is needed at two or more speeds")
-    least, most = spec.get("extra_drag_area_m2", [0, 0])
+    if not rows:
+        return mass, None, warnings + ["no drag, so flight was skipped"]
+    speeds = {row[0] for row in rows}
+    if len(speeds) < max(2, len(rows)) or min(speeds) <= 0:
+        raise SystemExit("drag is needed at two or more different speeds above zero, one row each")
+    extra = spec.get("extra_drag_area_m2")
+    if extra is None:
+        extra = [0, 0]
+        warnings.append("clean drag only: add extra_drag_area_m2 for gear, mounts, gaps and cooling")
+    elif not isinstance(extra, list) or len(extra) != 2:
+        raise SystemExit("extra_drag_area_m2 must be [low, high]")
     pressure = 0.5 * RHO
-    return mass, {"low": [[v, high + most * pressure * v**2] for v, _, high in rows],
-                  "high": [[v, low + least * pressure * v**2] for v, low, _ in rows]} if rows else None
+    return mass, {"low": [[v, high + extra[1] * pressure * v**2] for v, _, high in rows],
+                  "high": [[v, low + extra[0] * pressure * v**2] for v, low, _ in rows]}, warnings
+
+
+@dataclass
+class Powertrain:
+    """The motors, prop and battery, in both cases."""
+    prop: Prop
+    motor: dict
+    count: int
+    full_volts: float
+    average_volts: float
+    pack_resistance: float
+    usable_ah: float
+    other_watts: float
+
+    def most(self, case, speed, fresh=False):
+        """Full throttle, on a fresh or an average battery."""
+        volts = self.full_volts if fresh else self.average_volts
+        return full_throttle(self.prop, self.motor[case], self.count, volts, self.pack_resistance, speed)
+
+    def level(self, case, speed, drag):
+        """Steady flight on an average battery, or None."""
+        point = cruise(self.prop, self.motor[case], self.count, self.average_volts, self.pack_resistance, speed, drag,
+                       ESC_EFFICIENCY[case], self.other_watts)
+        return point and point | {"endurance_min": 60 * self.usable_ah / point["pack_amps"]}
+
+
+def best_speeds(power, case, drag, slowest, fastest):
+    """Best endurance and range between the drag points, and the top speed, which may lie past them."""
+    points = []
+    for i in range(int((fastest - slowest) / 0.25) + 1):
+        speed = slowest + 0.25 * i
+        point = power.level(case, speed, drag(speed))
+        if point:
+            points.append((speed, point["endurance_min"]))
+    best = {}
+    if points:
+        speed, minutes = max(points, key=lambda p: p[1])
+        best["endurance"] = {"speed_m_s": speed, "minutes": minutes}
+        speed, minutes = max(points, key=lambda p: p[0] * p[1])
+        best["range"] = {"speed_m_s": speed, "km": minutes * 60 * speed / 1000}
+    top, speed = None, slowest
+    while speed < 3 * fastest:
+        if power.most(case, speed)["thrust_N"] >= drag(speed):
+            top = speed
+        elif top is not None:
+            break
+        speed += 0.25
+    return best | {"top_speed_m_s": top}
+
+
+def flight(power, drags, mass, flags):
+    """The table of speeds, the best speeds, and warnings."""
+    curve, warnings, table = {case: drag_curve(drags[case]) for case in CASES}, [], []
+    speeds = sorted(v for v, _ in drags["low"])
+    for speed in speeds:
+        row = {"speed_m_s": speed}
+        for case in CASES:
+            drag, point = curve[case](speed), power.level(case, speed, curve[case](speed))
+            climb = (power.most(case, speed)["thrust_N"] - drag) * speed / (mass * G)
+            row[case] = {"drag_N": drag, "climb_m_s": climb, "level": point}
+            if point:
+                flags.add(f"level flight at {speed:g} m/s", point["rpm"], speed)
+            else:
+                warnings.append(f"{speed:g} m/s: cannot hold level flight in the {case} case")
+        table.append(row)
+    best = {case: best_speeds(power, case, curve[case], speeds[0], speeds[-1]) for case in CASES}
+    for case in CASES:
+        top = best[case]["top_speed_m_s"]
+        if top:
+            flags.add("top speed", power.most(case, top)["rpm"], top)
+            if top > 1.1 * speeds[-1]:
+                warnings.append(f"top speed ({case}) is past the fastest drag point, {speeds[-1]:g} m/s: add faster "
+                                "speeds and rerun")
+    return {"flight": table, "best": best}, warnings
+
+
+class DataFlags:
+    """The worst departure from the prop data in each part of the results."""
+
+    def __init__(self, prop):
+        self.prop, self.worst = prop, {}
+
+    def add(self, where, rpm, speed):
+        found = self.prop.outside(rpm, speed)
+        if found and found[0] > self.worst.get(where, (0,))[0]:
+            self.worst[where] = found
+
+    def warnings(self):
+        return [f"{where}: {text}" for where, (_, text) in self.worst.items()]
+
+
+def check_reading(reading, prop, motor):
+    """Compare the torque the reading implies with the prop data: the ratio, and warnings."""
+    kv, _, idle = motor
+    ratio = (reading["amps"] - idle) * torque_constant(kv) / prop.loads(reading["rpm"], 0)[1]
+    warnings = ["the range leaves out the prop data's own error: allow another 20%"]
+    found = prop.outside(reading["rpm"], 0)
+    if found:
+        warnings.append(f"the reading cannot check the prop data: {found[1]}")
+    elif abs(ratio - 1) > 0.15:
+        warnings.append(f"the reading's torque is {ratio:.2f} times what the prop data gives: different prop, "
+                        "bad data, or a wrong Kv")
+    return ratio, warnings
+
+
+def check_limits(spec, highest, tip_mach):
+    """Warnings for the highest loads at full throttle on a fresh battery."""
+    motor, esc, battery, prop = spec["motor"], spec.get("esc", {}), spec["battery"], spec["prop"]
+    amps = max(row["amps"] for row in highest)
+    checks = [("motor current", amps, motor.get("max_a"), "A"),
+              ("speed controller current", amps, esc.get("max_a"), "A"),
+              ("battery current", max(row["pack_amps"] for row in highest),
+               battery.get("max_c", 0) * battery["capacity_ah"], "A"),
+              ("prop speed", max(row["rpm"] for row in highest), prop.get("max_rpm"), "RPM")]
+    warnings = []
+    for name, value, maximum, unit in checks:
+        if not maximum:
+            warnings.append(f"no limit given for {name}, so it was not checked")
+        elif value > maximum:
+            warnings.append(f"{name} reaches {value:.0f} {unit}, over its {maximum:.0f} {unit} limit")
+    if tip_mach > 0.65:
+        warnings.append(f"prop tips reach Mach {tip_mach:.2f}: noisy, and the prop data may no longer apply")
+    return warnings
 
 
 def analyze(spec, folder):
-    warnings = []
-    motor_spec, battery = spec["motor"], spec["battery"]
-    prop, motor = Prop(spec["prop"], folder), motors(motor_spec)
-    count = motor_spec.get("count", 1)
-    mass, drags = airframe(spec, folder)
+    battery, reading = spec["battery"], spec["motor"].get("reading")
+    prop, motor = Prop(spec["prop"], folder), motors(spec["motor"])
+    mass, drags, warnings = airframe(spec, folder)
     cells, capacity = battery["cells"], battery["capacity_ah"]
-    full, average = cells * battery.get("full_cell_v", 4.2), cells * battery.get("average_cell_v", 3.7)
     sag = battery.get("resistance_ohm")
     if sag is None:
         sag = cells * 0.012 / capacity
         warnings.append(f"battery resistance assumed {1000 * sag:.0f} mOhm for the pack; measure it with a charger")
-    usable, other = battery.get("usable", 0.8), spec.get("other_watts", 0)
-
-    flagged = {}
-
-    def note(rpm, speed, where):
-        found = prop.outside(rpm, speed)
-        if found:
-            flagged.setdefault(where, found)
-
+    power = Powertrain(prop, motor, spec["motor"].get("count", 1), cells * battery.get("full_cell_v", 4.2),
+                       cells * battery.get("average_cell_v", 3.7), sag, battery.get("usable", 0.8) * capacity,
+                       spec.get("other_watts", 0))
     result = {"mass_kg": mass, "pack_resistance_ohm": sag, "motor": {
         case: dict(zip(("kv", "resistance_ohm", "no_load_a"), motor[case])) for case in CASES}}
-    reading = motor_spec.get("reading")
     if reading:
-        # The reading also shows the real torque, so it can check the prop data.
-        kv, _, idle = motor["low"]
-        ratio = (reading["amps"] - idle) * torque_constant(kv) / prop.loads(reading["rpm"], 0)[1]
-        result["reading_torque_over_prop_data"] = ratio
-        if abs(ratio - 1) > 0.15:
-            warnings.append(f"the reading's torque is {ratio:.2f} times what the prop data gives: different prop, "
-                            "bad data, or a wrong Kv")
+        result["reading_torque_over_prop_data"], found = check_reading(reading, prop, motor["low"])
+        warnings += found
     else:
         warnings.append("no wattmeter reading, so the motor is a wide guess between its nameplate and a derated one")
 
-    result["static"] = {case: full_throttle(prop, motor[case], count, full, sag, 0) for case in CASES}
-    for case, row in result["static"].items():
+    flags = DataFlags(prop)
+    result["static"] = {case: power.most(case, 0, fresh=True) for case in CASES}
+    for row in result["static"].values():
         row["thrust_to_weight"] = row["thrust_N"] / (mass * G)
-        note(row["rpm"], 0, "static thrust")
-    highest = [result["static"][case] | {"speed": 0} for case in CASES]
-
-    can_fly = drags and prop.runs
-    if drags and not prop.runs:
+    highest = [(0, row) for row in result["static"].values()]
+    if drags and prop.runs:
+        found, more = flight(power, drags, mass, flags)
+        result |= found
+        warnings += more
+        highest += [(row["speed_m_s"], power.most(case, row["speed_m_s"], fresh=True))
+                    for row in result["flight"] for case in CASES]
+    elif drags:
         warnings.append("only static prop data, so flight was skipped: thrust falls with speed")
-    elif not drags:
-        warnings.append("no drag, so flight was skipped")
-    if can_fly:
-        if "extra_drag_area_m2" not in spec:
-            warnings.append("clean drag only: add extra_drag_area_m2 for gear, mounts, gaps and cooling")
-        curve = {case: drag_curve(drags[case]) for case in CASES}
-        speeds = sorted(v for v, _ in drags["low"])
-
-        def fly(case, speed):
-            return cruise(prop, motor[case], count, average, sag, speed, curve[case](speed), ESC_EFFICIENCY[case], other)
-
-        def minutes(point):
-            return 60 * usable * capacity / point["pack_amps"]
-
-        def spare(case, speed):
-            at_full = full_throttle(prop, motor[case], count, average, sag, speed)
-            return at_full["thrust_N"] - curve[case](speed), at_full
-
-        result["flight"] = []
-        for speed in speeds:
-            row = {"speed_m_s": speed}
-            for case in CASES:
-                extra, _ = spare(case, speed)
-                point = fly(case, speed)
-                row[case] = {"drag_N": curve[case](speed), "climb_m_s": extra * speed / (mass * G), "level": point}
-                if point:
-                    point["endurance_min"] = minutes(point)
-                    note(point["rpm"], speed, f"level flight at {speed:g} m/s")
-                else:
-                    warnings.append(f"{speed:g} m/s: cannot hold level flight in the {case} case")
-                fresh = full_throttle(prop, motor[case], count, full, sag, speed)
-                highest.append(fresh | {"speed": speed})
-            result["flight"].append(row)
-
-        for case in CASES:
-            steps = int((speeds[-1] - speeds[0]) / 0.25)
-            points = [(v, fly(case, v)) for v in [speeds[0] + 0.25 * i for i in range(steps + 1)]]
-            points = [(v, p) for v, p in points if p]
-            best = {}
-            if points:
-                v, p = min(points, key=lambda item: item[1]["pack_amps"])
-                best["endurance"] = {"speed_m_s": v, "minutes": minutes(p)}
-                v, p = min(points, key=lambda item: item[1]["pack_amps"] / item[0])
-                best["range"] = {"speed_m_s": v, "km": minutes(p) * 60 * v / 1000}
-            # The fastest speed with thrust to spare, looking past the fastest drag point.
-            fastest, v = None, speeds[0]
-            while v < 3 * speeds[-1]:
-                if spare(case, v)[0] >= 0:
-                    fastest = v
-                elif fastest is not None:
-                    break
-                v += 0.25
-            best["top_speed_m_s"] = fastest
-            if fastest:
-                note(spare(case, fastest)[1]["rpm"], fastest, f"top speed ({case})")
-                if fastest > 1.1 * speeds[-1]:
-                    warnings.append(f"top speed ({case}) is past the fastest drag point, {speeds[-1]:g} m/s: add faster "
-                                    "speeds and rerun")
-            result.setdefault("best", {})[case] = best
-
-    for where, found in flagged.items():
-        warnings.append(f"{where}: {found}")
-
-    def limit(name, value, maximum, unit):
-        if maximum and value > maximum:
-            warnings.append(f"{name} reaches {value:.0f} {unit}, over its {maximum:.0f} {unit} limit")
-
-    amps = max(row["amps"] for row in highest)
-    limit("motor current", amps, motor_spec.get("max_a"), "A")
-    limit("speed controller current", amps, spec.get("esc", {}).get("max_a"), "A")
-    limit("battery current", max(row["pack_amps"] for row in highest), battery.get("max_c", 0) * capacity, "A")
-    limit("prop speed", max(row["rpm"] for row in highest), spec["prop"].get("max_rpm"), "RPM")
-    tip = max(math.hypot(row["rpm"] / 60 * math.pi * prop.diameter, row["speed"]) for row in highest) / SOUND
-    result["highest_tip_mach"] = tip
-    if tip > 0.65:
-        warnings.append(f"prop tips reach Mach {tip:.2f}: noisy, and the prop data may no longer apply")
-    for name, holder in (("motor", motor_spec), ("speed controller", spec.get("esc", {}))):
-        if not holder.get("max_a"):
-            warnings.append(f"no max_a for the {name}, so its current was not checked")
-    if not battery.get("max_c"):
-        warnings.append("no max_c for the battery, so its current was not checked")
+    for speed, row in highest:
+        flags.add("full throttle in flight, current may be underestimated" if speed else
+                  "static thrust, current may be underestimated", row["rpm"], speed)
+    warnings += flags.warnings()
+    result["highest_tip_mach"] = max(
+        math.hypot(row["rpm"] / 60 * math.pi * prop.diameter, speed) for speed, row in highest) / SOUND
+    warnings += check_limits(spec, [row for _, row in highest], result["highest_tip_mach"])
     return result | {"warnings": warnings}
 
 
 def report(result):
     def pair(low, high, digits=1):
-        return " - ".join("none" if x is None else f"{x:.{digits}f}" for x in (low, high))
+        low, high = ("none" if x is None else f"{x:.{digits}f}" for x in (low, high))
+        return low if low == high else f"{low} - {high}"
 
     low, high = (result["static"][case] for case in CASES)
-    print(f"Mass {result['mass_kg']:.3f} kg. Ranges run from the pessimistic case to the optimistic one.\n")
+    print(f"Mass {result['mass_kg']:.3f} kg. Each range is the pessimistic case, then the optimistic one.\n")
     print("Full throttle, standing still, fresh battery")
     print(f"  thrust {pair(low['thrust_N'], high['thrust_N'])} N, "
           f"{pair(low['thrust_to_weight'], high['thrust_to_weight'], 2)} of weight")

@@ -5,16 +5,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "skills/airframe-structure/scripts"))
 import wing_loads as w  # noqa: E402
-
-failed = False
-
-
-def check(name, value, expected, tolerance=0.01):
-    global failed
-    good = abs(value / expected - 1) <= tolerance
-    failed |= not good
-    print(f"{'ok  ' if good else 'FAIL'} {name}: {value:.5g}, expected {expected:.5g}")
-
+from checks import check, failures  # noqa: E402
 
 plane = {"surfaces": [{"sections": [{"le": [0, 0, 0], "chord": 0.2, "airfoil": "naca0012"},
                                    {"le": [0, 0.5, 0], "chord": 0.2, "airfoil": "naca0012"}]}]}
@@ -41,4 +32,4 @@ check("uniform wing divergence speed", w.divergence_speed(wing, [stiffness] * le
       math.sqrt(2 * pressure / w.RHO))
 upper, lower = w.airfoil("naca2412", Path("."))
 check("NACA 2412 thickness", max(a[1] - b[1] for a, b in zip(upper, lower)), 0.12)
-sys.exit(failed)
+sys.exit(bool(failures))

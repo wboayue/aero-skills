@@ -1,6 +1,6 @@
 ---
 name: propulsion
-description: Estimate how an electric motor, propeller and battery will fly a small fixed-wing aircraft - static thrust, thrust-to-weight, current draw, motor, speed controller and battery limits, cruise power, flight time, range, top speed and climb rate. Use this skill whenever the user asks which motor, prop, Kv, ESC or battery to use, how long or how far an aircraft will fly, how fast it will go, whether a motor or battery will overheat or has enough power, or wants to make sense of wattmeter or thrust-stand readings, even if they only ask "is a 3S 2200 enough?" or "what prop should I run?". Not for the airframe's drag, stability or CG (use aerosandbox), multirotor hover, ducted fans, combustion engines, or designing a propeller's shape.
+description: Estimate how an electric motor, propeller and battery will fly a small fixed-wing aircraft - static thrust, thrust-to-weight, current draw, motor, speed controller and battery limits, cruise power, flight time, range, top speed and climb rate. Use this skill whenever the user asks which motor, prop, Kv, ESC or battery to use, how long or how far an aircraft will fly, how fast it will go, whether a motor, ESC or battery is over its current limit or has enough power, or wants to make sense of wattmeter or thrust-stand readings, even if they only ask "is a 3S 2200 enough?" or "what prop should I run?". Not for the airframe's drag, stability or CG (use aerosandbox), multirotor hover, ducted fans, combustion engines, or designing a propeller's shape.
 ---
 
 # Electric power, flight time and top speed
@@ -47,7 +47,8 @@ the database in anything published, and do not copy its files into the user's re
 - APC publishes performance files for its propellers too. They are calculated, not measured. Convert them to `static`
   rows `[RPM, CT, CP]` and `runs` of `[J, CT, CP]`, with J = speed / (rev/s × diameter), and say where they came from.
 - Static data alone gives static thrust and current, but no flight results.
-- Many tests stop near 6500 RPM. Above that the script holds the last value and warns. In one comparison, bench
+- Many tests stop near 6500 RPM. Above that the script holds the last value, and warns once more
+  than 10% past it. In one comparison, bench
   torque near 10,000 RPM was up to a third higher than that, so current is underestimated there.
 - Set `max_rpm` from the propeller maker's limit. Slow-flyer propellers have a much lower one.
 
@@ -67,14 +68,15 @@ without a reading the script spans from the nameplate to a derated motor.
 ```
 
 It may be taken with another propeller, but then ignore `reading_torque_over_prop_data` and its warning. In the same
-tables, a reading with one propeller predicted RPM with others within 5%, and current within 11%.
+tables, a reading with one propeller predicted RPM with others within 5%, and current within 11%, when the other
+propeller's torque was measured too.
 
 ## Read the result
 
 - **Static thrust** is not thrust in flight. Coarse propellers may be partly stalled standing still, so low static
   thrust can go with a good top speed. Judge a hand launch by thrust and climb near the launch speed.
 - **Current** is checked at full throttle on a fresh battery, standing still and at each speed. Battery C ratings are
-  often inflated; staying under half is sensible.
+  often inflated; staying under half is sensible. Heating is not calculated, so feel the motor after a short flight.
 - **Duty** is the share of battery voltage the motor needs, not the throttle stick. Cruise near 0.5-0.7 is usual. Near 1
   there is nothing left for climbs or a low battery. Below about 0.4 the speed controller loses more than the script assumes.
 - **Endurance** is steady flight in still air on `usable` capacity. Takeoff, climbs, turns and wind shorten it. Do not
@@ -88,7 +90,7 @@ tables, a reading with one propeller predicted RPM with others within 5%, and cu
 
 ## How far to trust it
 
-Checked against T-Motor's tables with UIUC data for the APC 11x5.5:
+From a one-off comparison of T-Motor's tables with UIUC data for the APC 11x5.5, which this repo does not include:
 
 - **Without a reading**, the range held the measured power at 46 of the 51 part-throttle points that both cases could
   reach. The motor ranges were fitted to those same tables; only the propeller data was independent.

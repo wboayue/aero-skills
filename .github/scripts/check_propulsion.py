@@ -1,4 +1,6 @@
 """Check power.py against hand calculations and against bench readings published by T-Motor."""
+import copy
+import json
 import math
 import sys
 import tempfile
@@ -6,16 +8,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "skills/propulsion/scripts"))
 import power as p  # noqa: E402
+from checks import check, failures  # noqa: E402
 
-failed = False
-
-
-def check(name, value, expected, tolerance=0.001):
-    global failed
-    good = abs(value - expected) <= tolerance * max(abs(expected), 1e-9)
-    failed |= not good
-    print(f"{'ok  ' if good else 'FAIL'} {name}: {value:.5g}, expected {expected:.5g}")
-
+EXACT = 0.001
 
 # A prop with linear thrust and constant power coefficient.
 rows = [[0.0, 0.10, 0.04], [0.8, 0.0, 0.04]]
@@ -23,9 +18,9 @@ spec = {"diameter_in": 10, "static": [[1000, 0.10, 0.04], [9000, 0.10, 0.04]],
         "runs": [{"rpm": 3000, "rows": rows}, {"rpm": 9000, "rows": rows}]}
 prop = p.Prop(spec, Path("."))
 thrust, torque = prop.loads(6000, 10.16)  # 100 rev/s, J = 0.4
-check("thrust", thrust, 0.05 * p.RHO * 100**2 * 0.254**4)
-check("torque", torque, 0.04 * p.RHO * 100**2 * 0.254**5 / (2 * math.pi))
-check("thrust past the data turns negative", prop.coefficients(6000, 25.4)[0], -0.025)
+check("thrust", thrust, 0.05 * p.RHO * 100**2 * 0.254**4, EXACT)
+check("torque", torque, 0.04 * p.RHO * 100**2 * 0.254**5 / (2 * math.pi), EXACT)
+check("thrust past the data turns negative", prop.coefficients(6000, 25.4)[0], -0.025, EXACT)
 
 # Full throttle: k w^2 = (V - w Kt) Kt / R - I0 Kt is a quadratic in the shaft speed w.
 motor, volts, pack = (900, 0.08, 1.2), 12.0, 0.02
@@ -34,23 +29,23 @@ k = 0.04 * p.RHO * 0.254**5 / (2 * math.pi) / (2 * math.pi)**2
 b, c = kt**2 / resistance, 1.2 * kt - volts * kt / resistance
 speed = (-b + math.sqrt(b * b - 4 * k * c)) / (2 * k)
 row = p.full_throttle(prop, motor, 2, volts, pack, 0)
-check("two motors, RPM at full throttle", row["rpm"], speed * 30 / math.pi)
-check("pack voltage", row["pack_volts"], volts - 2 * (volts - speed * kt) / resistance * pack)
+check("two motors, RPM at full throttle", row["rpm"], speed * 30 / math.pi, EXACT)
+check("pack voltage", row["pack_volts"], volts - 2 * (volts - speed * kt) / resistance * pack, EXACT)
 
 level = p.cruise(prop, motor, 1, volts, pack, 12, 2.0, 0.9, 5)
-check("thrust equals drag", prop.loads(level["rpm"], 12)[0], 2.0)
-check("battery power", level["pack_amps"] * (volts - level["pack_amps"] * pack), level["pack_watts"])
-check("too much drag is refused", float(p.cruise(prop, motor, 1, volts, pack, 12, 50, 0.9, 5) is None), 1)
+check("thrust equals drag", prop.loads(level["rpm"], 12)[0], 2.0, EXACT)
+check("battery power", level["pack_amps"] * (volts - level["pack_amps"] * pack), level["pack_watts"], EXACT)
+check("too much drag is refused", float(p.cruise(prop, motor, 1, volts, pack, 12, 50, 0.9, 5) is None), 1, EXACT)
 drag = p.drag_curve([[v, 0.002 * v**2 + 90 / v**2] for v in (10, 16, 25)])
-check("drag between points", drag(13), 0.002 * 13**2 + 90 / 13**2)
-check("drag past the points", drag(30), 0.002 * 30**2 + 90 / 30**2)
+check("drag between points", drag(13), 0.002 * 13**2 + 90 / 13**2, EXACT)
+check("drag past the points", drag(30), 0.002 * 30**2 + 90 / 30**2, EXACT)
 
 with tempfile.TemporaryDirectory() as folder:
     folder = Path(folder)
     (folder / "x_static_1.txt").write_text("RPM CT CP\n1000 0.10 0.04\n9000 0.10 0.04\n")
     (folder / "x_2_3000.txt").write_text("J CT CP eta\n0.2 0.075 0.04 0.4\n0.8 0.0 0.04 0.0\n")
     files = p.Prop({"diameter_in": 10, "files": ["x_static_1.txt", "x_2_3000.txt"]}, folder)
-    check("UIUC files", files.coefficients(3000, 0.1 * 50 * 0.254)[0], 0.0875)
+    check("UIUC files", files.coefficients(3000, 0.1 * 50 * 0.254)[0], 0.0875, EXACT)
 
 # T-Motor AT2814 KV900 at full throttle: volts, amps, RPM, torque in N m (store.tmotor.com/goods.php?id=791).
 # A reading with the APC 10x5.5 must predict the others, given each prop's measured torque.
@@ -64,4 +59,51 @@ for size, diameter, volts, amps, rpm, torque in (("11x5.5", 11, 14.72, 34.23, 99
     row = p.full_throttle(bench, solved, 1, volts, 0, 0)
     check(f"bench RPM, {size}", row["rpm"], rpm, 0.05)
     check(f"bench amps, {size}", row["amps"], amps, 0.11)
-sys.exit(failed)
+
+# A motor that matches its nameplate is a valid reading.
+nameplate = p.motors({"kv": 900, "resistance_ohm": 0.03, "no_load_a": 1,
+                      "reading": {"volts": 11.8, "amps": 20, "rpm": 10080}})["low"]
+check("nameplate reading, Kv", nameplate[0], 900, EXACT)
+check("nameplate reading, resistance", nameplate[1], 0.03, EXACT)
+check("repeated points do not blow up the slope", p.Prop.at_ratio([[0.6, 0.035, 0.027], [0.78, 0, 0.012],
+                                                                  [0.781, 0.003, 0.0125]], 1.0)[0] <= 0.003, 1)
+falling = p.drag_curve([[12, 1.36], [14, 0.9]])
+check("drag past the points never falls", falling(28), 0.9, EXACT)
+
+# The example, changed one way at a time, and the warning or refusal that must follow.
+EXAMPLE = Path(__file__).parents[2] / "skills/propulsion/examples/powertrain.json"
+READING = {"volts": 12.0, "amps": 17, "rpm": 8400}
+CASES = [
+    ("unchanged", {}, "no wattmeter reading"),
+    ("reading", {"motor.reading": READING}, "allow another 20%"),
+    ("reading off the prop data", {"motor.reading": READING | {"amps": 30}}, "times what the prop data gives"),
+    ("reading past the prop data", {"motor.reading": READING, "prop.static": [[3000, 0.1, 0.04], [5000, 0.1, 0.04]]},
+     "cannot check the prop data"),
+    ("impossible reading", {"motor.reading": READING | {"rpm": 15000}}, "does not fit"),
+    ("flight past the wind tunnel RPM", {"prop.runs": [{"rpm": 3000, "rows": rows}]}, "outside the wind tunnel"),
+    ("a run that ends early", {"prop.runs": [{"rpm": 5000, "rows": rows}, {"rpm": 9000, "rows": [
+        [0.2, 0.096, 0.043], [0.4, 0.07, 0.039]]}]}, "which ends at 0.40"),
+    ("worst case is reported", {"prop.static": [[3000, 0.1, 0.04], [5000, 0.1, 0.04]]}, "9484 RPM is outside the static"),
+    ("weak motor", {"motor.max_a": 10}, "motor current reaches"),
+    ("weak battery", {"battery.max_c": 2}, "battery current reaches"),
+    ("no speed controller limit", {"esc": {}}, "no limit given for speed controller current"),
+    ("static data only", {"prop.runs": []}, "only static prop data"),
+    ("no drag", {"drag": []}, "no drag"),
+    ("one speed twice", {"drag": [[12, 1, 1], [12, 1, 1], [18, 1, 1]]}, "two or more different speeds"),
+    ("zero speed", {"drag": [[0, 1, 1], [18, 1, 1]]}, "above zero"),
+    ("drag area not a range", {"extra_drag_area_m2": 0.002}, "must be [low, high]"),
+]
+for name, changes, expected in CASES:
+    changed = copy.deepcopy(json.loads(EXAMPLE.read_text()))
+    for key, value in changes.items():
+        *parents, last = key.split(".")
+        target = changed
+        for parent in parents:
+            target = target[parent]
+        target[last] = value
+    try:
+        said = p.analyze(changed, EXAMPLE.parent)["warnings"]
+    except SystemExit as refusal:
+        said = [str(refusal)]
+    check(f"{name}: says '{expected}'", any(expected in line for line in said), 1)
+sys.exit(bool(failures))
