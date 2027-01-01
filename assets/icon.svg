@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" role="img" aria-label="Airplane, half solid and half printed layers">
+  <defs><clipPath id="plane"><path d="M256 64 C276 64 286 92 286 124 L286 184 L456 268 Q466 273 466 284 L466 318 L286 280 L282 376 L340 410 Q346 414 346 422 L346 444 L256 428 L166 444 L166 422 Q166 414 172 410 L230 376 L226 280 L46 318 L46 284 Q46 273 56 268 L226 184 L226 124 C226 92 236 64 256 64 Z"/></clipPath></defs>
+  <rect width="512" height="512" rx="112" fill="#12324a"/>
+  <g clip-path="url(#plane)">
+    <rect width="256" height="512" fill="#ffffff"/>
+    <g fill="#ff8a3d"><rect x="256" y="72" width="256" height="18"/><rect x="256" y="100" width="256" height="18"/><rect x="256" y="128" width="256" height="18"/><rect x="256" y="156" width="256" height="18"/><rect x="256" y="184" width="256" height="18"/><rect x="256" y="212" width="256" height="18"/><rect x="256" y="240" width="256" height="18"/><rect x="256" y="268" width="256" height="18"/><rect x="256" y="296" width="256" height="18"/><rect x="256" y="324" width="256" height="18"/><rect x="256" y="352" width="256" height="18"/><rect x="256" y="380" width="256" height="18"/><rect x="256" y="408" width="256" height="18"/><rect x="256" y="436" width="256" height="18"/></g>
+  </g>
+</svg>
