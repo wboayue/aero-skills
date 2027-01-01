@@ -8,6 +8,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parents[2] / "skills/propulsion/scripts"))
 import power as p  # noqa: E402
+import props  # noqa: E402
 from checks import check, failures  # noqa: E402
 
 EXACT = 0.001
@@ -106,4 +107,34 @@ for name, changes, expected in CASES:
     except SystemExit as refusal:
         said = [str(refusal)]
     check(f"{name}: says '{expected}'", any(expected in line for line in said), 1)
+
+# The UIUC pages, cut down to one of each kind of entry.
+PAGE = """<h3><span>APC</span><img></h3> <font color='#047'><b>Thin Electric</b></font>
+<font color='#047'><b>10 X 7</b></font>&nbsp;<b>[1]</b> <a href="plots/apce_10x7_ct.png">CT</a>
+<a href="data/apce_10x7_geom.txt">Geometry</a> <a href="data/apce_10x7_static_pg0811.txt">Static</a>
+<a href="data/apce_10x7_pg0812_4007.txt">4007</a> <a href="data/apce_10x7_pg0815_6020.txt">6020</a>
+<h3><span>Vapor</span></h3> <font color="#047"><b>140 mm X 45 mm</b></font> <a href="data/vp_140x45_0591rd_4991.txt">4991</a>
+<h3><span>NR640</span></h3> <font color="#047"><b>15 deg</b></font> <a href="data/nr640_9_15deg_0778rd_3023.txt">3023</a>"""
+found = {prop["name"]: prop for prop in props.parse(PAGE, 1)}
+check("database: propellers with a size", len(found), 2, EXACT)
+check("database: data files without geometry", len(found["apce_10x7"]["files"]), 3, EXACT)
+check("database: diameter in mm", found["vp_140x45"]["diameter_in"], 140 / 25.4, EXACT)
+check("database: search joins the size", len(props.search(list(found.values()), ["10x7", "electric"])), 1, EXACT)
+check("database: RPM range", props.rpms(found["apce_10x7"])[-1], 6020, EXACT)
+
+# The example's prop against a worse one, which draws more power at the same thrust.
+with tempfile.TemporaryDirectory() as folder:
+    example, paths = json.loads(EXAMPLE.read_text()), []
+    for label, factor in (("worse", 1.3), ("same", 1.0)):
+        prop = copy.deepcopy(example["prop"]) | {"name": label}
+        for row in prop["static"] + [row for run in prop["runs"] for row in run["rows"]]:
+            row[2] *= factor
+        paths.append(Path(folder) / f"{label}.json")
+        paths[-1].write_text(json.dumps(prop))
+    for sort in p.SORTS:
+        ranked = p.compare(example, EXAMPLE.parent, paths, sort)
+        check(f"compare by {sort}: the better prop is first", ranked[0]["prop"] == "same", 1)
+    alone = p.analyze(example, EXAMPLE.parent)
+    check("compare gives the same result as running alone", ranked[0]["best"]["low"]["range"]["km"],
+          alone["best"]["low"]["range"]["km"], EXACT)
 sys.exit(bool(failures))

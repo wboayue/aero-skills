@@ -1,7 +1,7 @@
 {
   "name": "aircraft-skills",
-  "description": "Small aircraft design skills: whole-aircraft stability with AeroSandbox, airfoil screening and polars with NeuralFoil and XFOIL, section CFD with SU2, measuring CAD models, wing strength estimates, electric power and flight time, and printed mass and CG with Bambu Studio, OrcaSlicer or PrusaSlicer.",
-  "version": "0.4.0",
+  "description": "Small aircraft design skills: whole-aircraft stability with AeroSandbox, airfoil screening and polars with NeuralFoil and XFOIL, section CFD with SU2, measuring CAD models, wing strength estimates, electric power, flight time and prop comparison, and printed mass and CG with Bambu Studio, OrcaSlicer or PrusaSlicer.",
+  "version": "0.5.0",
   "icon": "./assets/icon.png",
   "license": "MIT",
   "author": {
