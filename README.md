@@ -71,7 +71,7 @@ From a clone of this repo:
 ```bash
 uv run skills/aerosandbox/scripts/stability.py skills/aerosandbox/examples/flying_wing.json
 python3 skills/xfoil/scripts/polar.py naca0012 --re 500000 --alpha 0 12 1
-uv run skills/su2/scripts/section.py naca0028:0.060 --speed 45 --out /tmp/fairing
+uv run skills/su2/scripts/section.py naca0028:0.060 --speed 45 --out /tmp/fairing   # a new or empty folder
 ```
 
 ## Limits

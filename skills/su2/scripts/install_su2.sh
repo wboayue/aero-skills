@@ -26,8 +26,10 @@ cd "$work/su2"
 ninja=$(command -v ninja || echo ./ninja)
 "$ninja" -C build -j "$JOBS" install
 
+"$PREFIX/bin/SU2_CFD" --help >/dev/null || { echo "the new SU2_CFD does not run" >&2; exit 1; }
 mkdir -p "$BIN_DIR"
 for program in SU2_CFD SU2_SOL SU2_DEF SU2_GEO SU2_DOT; do
   ln -sf "$PREFIX/bin/$program" "$BIN_DIR/$program"
 done
 echo "installed SU2 $VERSION in $PREFIX, linked from $BIN_DIR"
+case ":$PATH:" in *":$BIN_DIR:"*) ;; *) echo "add $BIN_DIR to your PATH" ;; esac

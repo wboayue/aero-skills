@@ -12,6 +12,8 @@
 See examples/flying_wing.json for the format. Meters and kilograms; x aft, y right, z up. The first
 surface is the main wing: its area, chord and span are the reference values. A section's
 "pitch_control" is the hinge position as a chord fraction, and reaches to the next section outboard.
+An "airfoil" is a NACA or UIUC name, or a .dat file next to the JSON. Optional: "twist_deg" on a section,
+"symmetric": false on a surface that is not mirrored, and "pitch_travel_deg" for the aircraft.
 """
 import argparse
 import json
@@ -23,6 +25,10 @@ import aerosandbox as asb
 RHO, G = 1.225, 9.80665
 
 
+def section_airfoil(name):
+    return asb.Airfoil(name=Path(name).stem, coordinates=name) if name.endswith(".dat") else asb.Airfoil(name)
+
+
 def wing(surface, deflection):
     sections = []
     for section in surface["sections"]:
@@ -31,8 +37,11 @@ def wing(surface, deflection):
             controls = [asb.ControlSurface(name="pitch", symmetric=True, deflection_deg=deflection,
                                            hinge_point=section["pitch_control"])]
         sections.append(asb.WingXSec(xyz_le=section["le"], chord=section["chord"],
-                                     twist_deg=section.get("twist_deg", 0), airfoil=asb.Airfoil(section["airfoil"]), control_surfaces=controls))
-    return asb.Wing(name=surface["name"], symmetric=surface.get("symmetric", True), xsecs=sections)
+                                     twist_deg=section.get("twist_deg", 0), airfoil=section_airfoil(section["airfoil"]),
+                                     control_surfaces=controls))
+    # Mirroring a surface on the centerline would put two copies in one place, which has no solution.
+    centered = all(abs(section["le"][1]) < 1e-9 for section in surface["sections"])
+    return asb.Wing(name=surface["name"], symmetric=surface.get("symmetric", True) and not centered, xsecs=sections)
 
 
 def airplane(plane, cg, deflection=0.0, surfaces=True, bodies=True):
@@ -78,6 +87,56 @@ def cg_for_margin(plane, margin):
     return cg
 
 
+def clean_drag(plane, cg, speed, lift, alpha, deflection, trip):
+    """AeroBuildup drag in N at the required lift, which it reaches at a different angle than the lattice."""
+    def solve(angle):
+        result = asb.AeroBuildup(airplane=airplane(plane, cg, deflection),
+                                 op_point=asb.OperatingPoint(velocity=speed, alpha_deg=angle),
+                                 xtr_upper=trip, xtr_lower=trip).run()
+        return float(result["CL"]) - lift, float(result["D"])
+
+    low, (low_error, _) = alpha - 1, solve(alpha - 1)
+    error, drag = solve(alpha)
+    for _ in range(8):
+        if abs(error) < 0.002:
+            return drag
+        if error == low_error:
+            break
+        step = -error * (alpha - low) / (error - low_error)
+        low, low_error, alpha = alpha, error, alpha + max(-4.0, min(4.0, step))
+        error, drag = solve(alpha)
+    return None  # Past stall, or no such lift.
+
+
+def find_warnings(plane, result):
+    found = []
+    if result["static_margin"] <= 0:
+        found.append("unstable in pitch; the CG is behind the neutral point")
+    if result["Cnb"] <= 0:
+        found.append("unstable in yaw")
+    if abs(result["neutral_point_change_on_refining_m"]) > 0.005 * result["mean_chord_m"]:
+        found.append("the neutral point moves with lattice resolution; do not trust the margin")
+    for surface in plane["surfaces"]:
+        if "pitch_control" in surface["sections"][-1]:
+            found.append(f"{surface['name']}: pitch_control on the last section does nothing; put it on the inboard end")
+    travel = plane.get("pitch_travel_deg")
+    limit = 0.6 * travel if travel else 15
+    for p in result["trim"]:
+        at = f"{p['speed_m_s']:g} m/s: "
+        if p["CL"] > 1.0:
+            found.append(f"{at}needs CL {p['CL']:.2f}, probably at or past stall")
+        if "alpha_deg" not in p:
+            continue
+        if abs(p["alpha_deg"]) > 10:
+            found.append(f"{at}trim alpha {p['alpha_deg']:.1f} deg is outside the linear range; check stall")
+        if abs(p["deflection_deg"]) > limit:
+            why = f"60% of the {travel:g} deg travel" if travel else "15 deg"
+            found.append(f"{at}trim deflection {p['deflection_deg']:.1f} deg is more than {why}")
+        if p["clean_drag_N"] is None:
+            found.append(f"{at}AeroBuildup cannot reach the required lift, so there is no drag value")
+    return found
+
+
 def analyze(plane, cg, mass):
     speeds = plane["speeds_m_s"]
     fast = max(speeds)
@@ -105,12 +164,11 @@ def analyze(plane, cg, mass):
             determinant = a * moment_slope - lift_slope * c
             alpha = (need * moment_slope - lift_slope * moment) / determinant
             deflection = (a * moment - c * need) / determinant
-            drags = [float(asb.AeroBuildup(
-                airplane=airplane(plane, cg, deflection),
-                op_point=asb.OperatingPoint(velocity=speed, alpha_deg=alpha),
-                xtr_upper=trip, xtr_lower=trip).run()["D"]) for trip in (1.0, 0.05)]
+            drags = [clean_drag(plane, cg, speed, lift, alpha, deflection, trip) for trip in (1.0, 0.05)]
+            drags = None if None in drags else sorted(drags)
             point |= {"alpha_deg": alpha, "deflection_deg": deflection, "clean_drag_N": drags}
         result["trim"].append(point)
+    result["warnings"] = find_warnings(plane, result)
     return result
 
 
@@ -119,19 +177,15 @@ def report(result):
           f"mean chord {result['mean_chord_m']:.4f} m")
     print(f"Neutral point x = {result['neutral_point_x_m']:.4f} m, static margin {result['static_margin']:.1%}")
     print(f"Lift slope {result['CLa']:.2f} /rad, yaw stiffness Cnb {result['Cnb']:+.3f} /rad")
-    print("\n  m/s      CL   alpha  deflection   clean drag (N), free and forced transition")
+    print("\n  m/s      CL   alpha  deflection   clean drag (N), low - high")
     for p in result["trim"]:
         line = f"{p['speed_m_s']:5.1f} {p['CL']:7.3f}"
         if "alpha_deg" in p:
             line += f" {p['alpha_deg']:7.2f} {p['deflection_deg']:11.2f}   " + " - ".join(
-                f"{d:.2f}" for d in p["clean_drag_N"])
+                f"{d:.2f}" for d in p["clean_drag_N"] or [math.nan])
         print(line)
-    if result["static_margin"] <= 0:
-        print("WARNING: unstable in pitch; the CG is behind the neutral point")
-    if result["Cnb"] <= 0:
-        print("WARNING: unstable in yaw")
-    if abs(result["neutral_point_change_on_refining_m"]) > 0.005 * result["mean_chord_m"]:
-        print("WARNING: the neutral point moves with lattice resolution; do not trust the margin")
+    for warning in result["warnings"]:
+        print("WARNING: " + warning)
     if not any("alpha_deg" in p for p in result["trim"]):
         print("No pitch_control in the file, so trim and drag were skipped")
     print("\nLinear trim, so it drifts near stall. Positive deflection is trailing edge down. Drag leaves out"
@@ -148,6 +202,11 @@ def main():
     parser.add_argument("--json", action="store_true")
     args = parser.parse_args()
     plane = json.loads(args.plane.read_text())
+    for section in (section for surface in plane["surfaces"] for section in surface["sections"]):
+        if section["airfoil"].endswith(".dat"):
+            section["airfoil"] = str(args.plane.resolve().parent / section["airfoil"])
+            if not Path(section["airfoil"]).is_file():
+                raise SystemExit(f"no such airfoil file: {section['airfoil']}")
     cg = plane["cg_x_m"] if args.cg is None else args.cg
     if args.margin is not None:
         if not -1 < args.margin < 1:
