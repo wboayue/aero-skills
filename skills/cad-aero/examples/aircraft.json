@@ -1,0 +1,19 @@
+{
+  "name": "Example trainer",
+  "axes": ["x", "y", "z"],
+  "speeds_m_s": [10, 14, 20],
+  "pitch_travel_deg": 25,
+  "surfaces": [
+    {"name": "Wing", "stl": "wing.stl"},
+    {"name": "Tail", "stl": "tail.stl", "pitch_control": {"from_mm": 10, "to_mm": 195, "hinge": 0.65}},
+    {"name": "Fin", "stl": "fin.stl", "span_axis": "z"}
+  ],
+  "bodies": [
+    {"name": "Pod", "stl": "pod.stl"}
+  ],
+  "masses": [
+    {"printed": "wing-print.json", "mirrored": true},
+    {"name": "Battery", "g": 350, "x_mm": -60},
+    {"name": "Motor", "g": 95, "x_mm": -170}
+  ]
+}

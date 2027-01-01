@@ -9,13 +9,14 @@ Agent skills for designing model aircraft, drones and other small, low-speed air
 | [aerosandbox](skills/aerosandbox/SKILL.md) | Is it stable? Where should the CG be? How much trim does it need? | [AeroSandbox](https://github.com/peterdsharpe/AeroSandbox) |
 | [xfoil](skills/xfoil/SKILL.md) | Which airfoil? What are its drag, stall and hinge moments? | [XFOIL](https://web.mit.edu/drela/Public/web/xfoil/) |
 | [su2](skills/su2/SKILL.md) | How much drag do tubes, struts and fairings have, as 2D sections? | [SU2](https://su2code.github.io/) |
+| [cad-aero](skills/cad-aero/SKILL.md) | Does the CAD model match the aircraft that was analyzed? Where does it balance? | Any CAD program that exports STL |
 | [print-airframe](skills/print-airframe/SKILL.md) | What will a printed part weigh, where is its CG, and does it fit? | [Bambu Studio](https://github.com/bambulab/BambuStudio), [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) or [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) |
 
 Each skill has a script that runs the tool and flags results that did not converge or settle, plus notes on
 choosing conditions and judging the answer.
 
-Give Claude dimensions, an airfoil coordinate file for XFOIL and SU2, or STL files for print-airframe. The skills do
-not read STEP or other CAD files.
+Give Claude dimensions, an airfoil coordinate file for XFOIL and SU2, or STL files for cad-aero and
+print-airframe. The skills do not read STEP or other CAD files.
 
 ## Install
 
@@ -33,14 +34,15 @@ Then ask a question, such as:
 - Where should I balance a 1 m flying wing with a 25 cm root chord, 15 cm tip chord and tips swept back 10 cm?
 - Is Clark Y or NACA 2412 better for a slow trainer at Re 200,000?
 - Is it worth fairing an 8 mm round strut at 25 m/s?
+- Is this CAD model stable, and where should the battery go?
 - What will this wing panel weigh if I print it in PLA on a Bambu P1S?
 
 ## Requirements
 
-The aerosandbox skill needs only [uv](https://docs.astral.sh/uv/), which installs its Python packages. The
-print-airframe skill needs Python 3.10 or later and one of the slicers, installed as usual; it is tested on macOS only,
-with Bambu Studio 2.9, OrcaSlicer 2.5 and PrusaSlicer 2.9. The other two need their solver, built from the official
-source:
+The aerosandbox skill needs only [uv](https://docs.astral.sh/uv/), which installs its Python packages. The cad-aero
+skill needs only Python 3.10 or later. The print-airframe skill needs Python 3.10 or later and one of the slicers,
+installed as usual; it is tested on macOS only, with Bambu Studio 2.9, OrcaSlicer 2.5 and PrusaSlicer 2.9. The other
+two need their solver, built from the official source:
 
 | Skill | Also needs | Build tools on macOS | Build tools on Ubuntu |
 | --- | --- | --- | --- |
