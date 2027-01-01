@@ -21,10 +21,15 @@ from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from functools import partial
 from pathlib import Path
 
-import aerosandbox as asb
-import numpy as np
+# One math thread per worker. By default on Linux each worker starts one per core, and the scan all but stops. This must
+# be set before numpy loads.
+for library in ("OPENBLAS", "OMP", "MKL"):
+    os.environ.setdefault(f"{library}_NUM_THREADS", "1")
 
-import polar
+import aerosandbox as asb  # noqa: E402
+import numpy as np  # noqa: E402
+
+import polar  # noqa: E402
 
 ALPHAS = np.arange(-10, 20.01, 0.5)
 SURFACES = {"clean": 1.0, "rough": 0.05}  # where transition is forced, as a chord fraction
@@ -135,7 +140,7 @@ def confirm(rows, conditions):
 def screen(names, conditions, workers=1):
     job = partial(evaluate, conditions=conditions)
     if workers > 1:
-        # Linux forks by default, which hangs once a numerical library has started threads.
+        # Linux may fork by default, which is unsafe once a numerical library has started threads.
         with ProcessPoolExecutor(workers, multiprocessing.get_context("spawn")) as pool:
             results = list(pool.map(job, names, chunksize=16))
     else:
