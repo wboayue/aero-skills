@@ -100,3 +100,14 @@ jobs:
         run: |
           uv run skills/aerosandbox/scripts/stability.py skills/aerosandbox/examples/flying_wing.json --margin 0.10 --json |
             python3 .github/scripts/expect.py static_margin=0.10~0.001 cg_x_m=0.0862~0.0005
+      - name: Wing measured from CAD
+        shell: bash
+        run: |
+          cd "$RUNNER_TEMP"
+          python3 "$GITHUB_WORKSPACE/.github/scripts/tapered_wing.py" wing.stl
+          echo '{"name": "Test", "speeds_m_s": [15], "surfaces": [{"name": "Wing", "stl": "wing.stl"}],
+            "masses": [{"name": "All", "g": 1200, "x_mm": 80}]}' > aircraft.json
+          python3 "$GITHUB_WORKSPACE/skills/cad-aero/scripts/from_cad.py" aircraft.json --out measured
+          python3 "$GITHUB_WORKSPACE/.github/scripts/expect.py" surfaces.0.sections.0.chord=0.25~0.0003 \
+            surfaces.0.sections.1.chord=0.17~0.0003 surfaces.0.sections.1.le.0=0.12~0.0003 \
+            surfaces.0.sections.1.le.1=0.5~0.0001 surfaces.0.sections.1.twist_deg=0~0.05 cg_x_m=0.08~0.0001 < measured/plane.json
