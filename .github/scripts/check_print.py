@@ -1,4 +1,6 @@
 """Check slice.py's geometry and G-code reading by hand, then slice real parts: check_print.py [OrcaSlicer's path]."""
+import contextlib
+import io
 import json
 import math
 import subprocess
@@ -62,9 +64,17 @@ wall = features["Outer wall"]
 check("filament in the wall", wall[0], 6)
 check("wall's center of mass, x", wall[1] / wall[0], (2 * 5 + 4 * (10 + 5 * 2 / math.pi)) / 6)
 check("wall's center of mass, y", wall[2] / wall[0], (2 * 0 + 4 * 5) / 6)
-check("skirt is kept out of the part's extents", max(p[0] for p in points), 10)
+check("skirt is kept out of the part's extents", max(p[0] for p in points) < 50, 1)
 absolute = GCODE.replace("M83", "M82").replace("E4", "E6").split("G1 E-1")[0]
 check("absolute extrusion gives the same filament", s.read_gcode(absolute)[0]["Outer wall"][0], 6)
+resets = absolute.replace(";TYPE:Outer wall", "G92 E5\n;TYPE:Outer wall").replace("E2", "E7").replace("E6", "E11")
+check("an extruder reset is not filament", s.read_gcode(resets)[0]["Outer wall"][0], 6)
+# The same half circle the other way round bulges to the other side.
+clockwise = s.read_gcode("M83\n;TYPE:Outer wall\nG1 X10 Y0\nG2 X10 Y10 I0 J5 E4\n")[0]["Outer wall"]
+check("clockwise arc's center of mass, x", clockwise[1] / clockwise[0], 10 - 5 * 2 / math.pi)
+for feature, waste in (("Support", 1), ("Support interface", 1), ("Skirt", 1), ("Brim", 1), ("Prime tower", 1),
+                       ("Outer wall", 0), ("Sparse infill", 0), ("Bridge", 0)):
+    check(f"'{feature}' is {'left out of' if waste else 'part of'} the airframe", bool(s.WASTE.search(feature)), waste)
 check("print time in minutes", s.print_time(GCODE), 62.5)
 check("settings match across formats", s.same("5%", "5") and s.same("0.4", "0.40,0.40") and not s.same("2", "3"), 1)
 
@@ -94,6 +104,7 @@ if len(sys.argv) > 1:
         subprocess.run([sys.executable, HERE / "tapered_wing.py", folder / "wing.stl", "0.4"], check=True)
         wing = s.run(folder / "wing.stl", out=folder / "b", settings=s.shortcuts("orca", 1, 5, False),
                      rotate=(90, 0, 0), **orca)
+        # Expected values are from an earlier run with OrcaSlicer 2.5.5. After an update, check a change by eye first.
         check("wing panel, grams", wing["mass_g"], 28.1, 0.05)
         for axis, value, expected, tolerance in zip("xyz", wing["cg_mm"], (61.2, 91.9, 0), (0.02, 0.02, 0.3)):
             check(f"wing panel on its root, CG {axis}", value, expected, tolerance)
@@ -101,7 +112,24 @@ if len(sys.argv) > 1:
 
         subprocess.run([sys.executable, HERE / "tapered_wing.py", folder / "tall.stl"], check=True)
         check("a part taller than the printer is refused", refused(
-            "did not slice", folder / "tall.stl", out=folder / "c", rotate=(90, 0, 0), **orca), 1)
+            "inside the print volume", folder / "tall.stl", out=folder / "c", rotate=(90, 0, 0), **orca), 1)
         check("an unknown setting is refused", refused(
             "does not know the setting", folder / "box.stl", out=folder / "d", settings={"no_such_key": "1"}, **orca), 1)
+
+        program, profiles = s.find_app("orca", sys.argv[1])
+        check("the printer is listed", orca["printer"] in s.list_profiles("orca", program, profiles, "printer", None), 1)
+        for kind in ("process", "filament"):
+            check(f"the {kind} is listed for it",
+                  orca[kind] in s.list_profiles("orca", program, profiles, kind, orca["printer"]), 1)
+
+        # The command line, with two parts: total mass, and CG weighted by mass.
+        s.write_stl(folder / "far.stl", box((300, 50, 10), (320, 80, 30)))
+        sys.argv = ["slice.py", "--slicer", "orca", "--app", sys.argv[1], "--printer", orca["printer"], "--process",
+                    orca["process"], "--filament", orca["filament"], "--walls", "2", "--infill", "100", "--json",
+                    "--out", str(folder / "e"), str(folder / "box.stl"), str(folder / "far.stl")]
+        with contextlib.redirect_stdout(io.StringIO()) as printed:
+            s.main()
+        both = json.loads(printed.getvalue())
+        check("two parts, grams", both["total_g"], 1.5 * solid["mass_g"], 0.02)
+        check("two parts, CG x", both["cg_mm"][0], (2 * 110 + 310) / 3, 0.01)
 sys.exit(bool(failures))

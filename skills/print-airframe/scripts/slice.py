@@ -378,7 +378,8 @@ def run(stl, slicer, printer, process, filament, out, settings=None, filament_se
         app=None, profiles=None, timeout=900):
     """Slice one STL. Returns a dict; files go to `out`. Raises SystemExit if there is no usable result."""
     settings, filament_settings = settings or {}, filament_settings or {}
-    program, profiles = (path.resolve() for path in find_app(slicer, app, profiles))
+    # Absolute, but with links kept: some launchers go by the name they are started with.
+    program, profiles = (path.absolute() for path in find_app(slicer, app, profiles))
     stl, out = Path(stl), Path(out).resolve()
     if not stl.is_file():
         raise SystemExit(f"no such file: {stl}")
