@@ -40,7 +40,8 @@ def find_app(slicer, app=None, profiles=None):
     program = app if app and Path(app).is_file() else shutil.which(app or command)
     if not program:
         raise SystemExit(f"{bundle} not found; install it, or give its path with --app")
-    guesses = [Path(program).resolve().parent.parent / "resources/profiles",
+    here = Path(program).resolve().parent
+    guesses = [here.parent / "resources/profiles", here / "resources/profiles",  # the second in an unpacked AppImage
                Path(f"/usr/share/{bundle}/profiles"), Path(f"/usr/share/{bundle}/resources/profiles")]
     found = profiles or next((g for g in guesses if g.is_dir()), None)
     if not found:
@@ -377,7 +378,7 @@ def run(stl, slicer, printer, process, filament, out, settings=None, filament_se
         app=None, profiles=None, timeout=900):
     """Slice one STL. Returns a dict; files go to `out`. Raises SystemExit if there is no usable result."""
     settings, filament_settings = settings or {}, filament_settings or {}
-    program, profiles = find_app(slicer, app, profiles)
+    program, profiles = (path.resolve() for path in find_app(slicer, app, profiles))
     stl, out = Path(stl), Path(out).resolve()
     if not stl.is_file():
         raise SystemExit(f"no such file: {stl}")
@@ -410,7 +411,8 @@ def run(stl, slicer, printer, process, filament, out, settings=None, filament_se
             center = prusa_center(program, work, printer)
             command[-1:-1] = ["--center", f"{center[0]},{center[1]}"]
         try:
-            done = subprocess.run(list(map(str, command)), capture_output=True, text=True, timeout=timeout)
+            # Run in the temporary folder, because OrcaSlicer leaves a log file where it is started.
+            done = subprocess.run(list(map(str, command)), capture_output=True, text=True, timeout=timeout, cwd=work)
         except subprocess.TimeoutExpired:
             raise SystemExit(f"{slicer} did not finish {stl.name} within {timeout} s")
     log = done.stdout + done.stderr

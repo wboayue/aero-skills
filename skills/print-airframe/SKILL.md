@@ -37,7 +37,8 @@ python3 $P --slicer bambu --printer "Bambu Lab P1S 0.4 nozzle" --process "0.20mm
   `--set support_material_auto=1`, because its profiles may support only painted areas.
 - The user's own saved presets are not read. Repeat their changes with `--set` and `--set-filament`.
 - Add `--json` for mass by feature, file paths and warnings.
-- Linux is untested. It may need `--app` and `--profiles`.
+- On Linux only OrcaSlicer's AppImage is tested, on Ubuntu 24.04. Unpack it with `--appimage-extract` and give
+  `--app squashfs-root/AppRun`. Other installs may also need `--profiles`.
 
 Bambu Studio and OrcaSlicer write a sliced `.3mf` and G-code; PrusaSlicer writes G-code. Have the user open the
 result in the slicer and look through the layers before printing.

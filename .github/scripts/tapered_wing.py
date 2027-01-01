@@ -1,4 +1,7 @@
-"""Write an STL of a right half wing: NACA 0012, root chord 250 mm, tip 170 mm swept back 120 mm, 500 mm half span."""
+"""Write an STL of a right half wing: NACA 0012, root chord 250 mm, tip 170 mm swept back 120 mm, 500 mm half span.
+
+tapered_wing.py FILE [SCALE]
+"""
 import math
 import sys
 
@@ -11,9 +14,10 @@ for i in range(count):
     j = (i + 1) % count
     triangles += [(root[i], tip[i], tip[j]), (root[i], tip[j], root[j]),
                   ((100, 0, 0), root[i], root[j]), ((200, 500, 0), tip[j], tip[i])]
+scale = float(sys.argv[2]) if len(sys.argv) > 2 else 1
 with open(sys.argv[1], "w") as file:
     file.write("solid wing\n")
     for triangle in triangles:
-        file.write("facet normal 0 0 0\nouter loop\n" + "".join("vertex %f %f %f\n" % p for p in triangle)
+        file.write("facet normal 0 0 0\nouter loop\n" + "".join("vertex %f %f %f\n" % tuple(scale * x for x in p) for p in triangle)
                    + "endloop\nendfacet\n")
     file.write("endsolid wing\n")
