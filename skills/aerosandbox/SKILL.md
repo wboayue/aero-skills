@@ -33,7 +33,8 @@ Resolve every warning, or tell the user what it means. They are in the `--json` 
 To study a change, record the baseline, change one thing, rerun and report both results. If the geometry
 lives in CAD or code, generate the JSON from it: a second copy of the dimensions will drift.
 
-The script does not estimate power or stall speed. For stall speed:
+The script does not estimate power or stall speed. For power, flight time and top speed, pass its `--json` output to
+the propulsion skill. For stall speed:
 
 1. Guess a stall speed and run the xfoil skill at that speed's root and tip Reynolds numbers, clean and with
    forced transition. Take the lower maximum CL.

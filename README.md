@@ -11,6 +11,7 @@ Agent skills for designing model aircraft, drones and other small, low-speed air
 | [su2](skills/su2/SKILL.md) | How much drag do tubes, struts and fairings have, as 2D sections? | [SU2](https://su2code.github.io/) |
 | [cad-aero](skills/cad-aero/SKILL.md) | Does the CAD model match the aircraft that was analyzed? Where does it balance? | Any CAD program that exports STL |
 | [airframe-structure](skills/airframe-structure/SKILL.md) | Is the spar strong enough? How many g can the wing take? | Beam estimates, no extra program |
+| [propulsion](skills/propulsion/SKILL.md) | How long and how fast will it fly? Which motor, prop and battery? | Motor and prop model, no extra program |
 | [print-airframe](skills/print-airframe/SKILL.md) | What will a printed part weigh, where is its CG, and does it fit? | [Bambu Studio](https://github.com/bambulab/BambuStudio), [OrcaSlicer](https://github.com/OrcaSlicer/OrcaSlicer) or [PrusaSlicer](https://github.com/prusa3d/PrusaSlicer) |
 
 Each skill has a script that runs the tool and flags results that did not converge or settle, plus notes on
@@ -37,12 +38,13 @@ Then ask a question, such as:
 - Is it worth fairing an 8 mm round strut at 25 m/s?
 - Is an 8 mm carbon tube enough for this wing at 30 m/s?
 - Is this CAD model stable, and where should the battery go?
+- How long will this fly on a 3S 4000 mAh battery, and how fast?
 - What will this wing panel weigh if I print it in PLA on a Bambu P1S?
 
 ## Requirements
 
-The aerosandbox skill needs only [uv](https://docs.astral.sh/uv/), which installs its Python packages. The cad-aero
-and airframe-structure skills need only Python 3.10 or later. The print-airframe skill needs Python 3.10 or later and one of the slicers,
+The aerosandbox skill needs only [uv](https://docs.astral.sh/uv/), which installs its Python packages. The cad-aero,
+airframe-structure and propulsion skills need only Python 3.10 or later. The print-airframe skill needs Python 3.10 or later and one of the slicers,
 installed as usual; it is tested on macOS only, with Bambu Studio 2.9, OrcaSlicer 2.5 and PrusaSlicer 2.9. The other
 two need their solver, built from the official source:
 
@@ -77,12 +79,14 @@ From a clone of this repo:
 ```bash
 uv run skills/aerosandbox/scripts/stability.py skills/aerosandbox/examples/flying_wing.json
 python3 skills/xfoil/scripts/polar.py naca0012 --re 500000 --alpha 0 12 1
+python3 skills/propulsion/scripts/power.py skills/propulsion/examples/powertrain.json
 uv run skills/su2/scripts/section.py naca0028:0.060 --speed 45 --out /tmp/fairing   # a new or empty folder
 ```
 
 ## Limits
 
-These are estimates for early design. Strength is a simple beam estimate for the wing only. Flutter,
+These are estimates for early design. Strength is a simple beam estimate for the wing only. Flight
+time and top speed are ranges, not yet checked against a real flight. Flutter,
 control in gusts and much else that decides whether an aircraft is safe to fly are not calculated. Check important
 results against test data, and load-test a wing before flying it.
 
