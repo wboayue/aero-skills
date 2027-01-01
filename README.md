@@ -1,3 +1,5 @@
+<img src="assets/icon.svg" alt="" width="96">
+
 # aircraft-skills
 
 Agent skills for designing model aircraft, drones and other small, low-speed aircraft, from aerodynamics to 3D printing.
