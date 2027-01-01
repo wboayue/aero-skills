@@ -13,6 +13,7 @@ Each section is run clean and with transition forced near the nose, and ranked b
 """
 import argparse
 import json
+import multiprocessing
 import os
 import tempfile
 import warnings
@@ -134,7 +135,8 @@ def confirm(rows, conditions):
 def screen(names, conditions, workers=1):
     job = partial(evaluate, conditions=conditions)
     if workers > 1:
-        with ProcessPoolExecutor(workers) as pool:
+        # Linux forks by default, which hangs once a numerical library has started threads.
+        with ProcessPoolExecutor(workers, multiprocessing.get_context("spawn")) as pool:
             results = list(pool.map(job, names, chunksize=16))
     else:
         results = [job(name) for name in names]

@@ -62,6 +62,7 @@ jobs:
           python3 skills/xfoil/scripts/polar.py "$RUNNER_TEMP/plain.dat" --re 500000 --alpha 0 1 1 --flap 0.75 5 --json |
             python3 .github/scripts/expect.py points.0.CL=0.356~0.02 points.0.Chinge=0.0048~0.0005
       - name: Airfoil screening, whole database
+        timeout-minutes: 5
         shell: bash
         run: |
           uv run skills/xfoil/scripts/screen.py --all --re 150000 --cl 0.4 --thickness 0.10 0.14 --min-cm -0.03 --json |
