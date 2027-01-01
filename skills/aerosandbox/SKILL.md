@@ -1,6 +1,6 @@
 ---
 name: aerosandbox
-description: Analyze aircraft aerodynamics with AeroSandbox - neutral point, static margin, CG limits, trim, elevator or elevon authority, yaw stability, stall speed, drag and airfoil comparisons for model aircraft, drones, flying wings and other low-speed designs. Use this skill whenever the user asks whether an aircraft is stable, balanced or flyable, where its CG should be, what a change to the wing, tail, mass or CG does, or mentions AeroSandbox, VLM, AVL or NeuralFoil, even if they only ask "will this fly?" or "where do I balance it?". Not for CAD modeling, structural analysis, flutter, single-airfoil polars (use xfoil), or CFD (use su2).
+description: Analyze aircraft aerodynamics with AeroSandbox - neutral point, static margin, CG limits, trim, elevator or elevon authority, yaw stability, stall speed and drag for model aircraft, drones, flying wings and other low-speed designs. Use this skill whenever the user asks whether an aircraft is stable, balanced or flyable, where its CG should be, what a change to the wing, tail, mass or CG does, or mentions AeroSandbox, VLM, AVL or NeuralFoil, even if they only ask "will this fly?" or "where do I balance it?". Not for CAD modeling, structural analysis, flutter, single-airfoil polars (use xfoil), or CFD (use su2).
 ---
 
 # AeroSandbox analysis
@@ -21,12 +21,26 @@ uv run $P plane.json --json                # for comparing variants
 
 Copy `examples/flying_wing.json` to start. Lengths are in meters. The first surface is the main wing and
 sets the reference values. `pitch_control` is the hinge's chord fraction, on the section at the inboard end
-of the control. A conventional tail is a second surface with its own `pitch_control`.
+of the control. A conventional tail is a second surface with its own `pitch_control`. Optional keys:
+
+- `airfoil` may also be a `.dat` file next to the JSON, for a section from the xfoil skill.
+- `twist_deg` on a section; positive is nose up.
+- `"symmetric": false` on a surface that is not mirrored. A fin on the centerline is never mirrored.
+- `pitch_travel_deg` for the aircraft. Trim beyond 60% of it gives a warning; without it the limit is 15 degrees.
+
+Resolve every warning, or tell the user what it means. They are in the `--json` output too.
 
 To study a change, record the baseline, change one thing, rerun and report both results. If the geometry
 lives in CAD or code, generate the JSON from it: a second copy of the dimensions will drift.
 
-The script does not estimate stall or power. Write a short script for those with the solver table below.
+The script does not estimate power or stall speed. For stall speed:
+
+1. Guess a stall speed and run the xfoil skill at that speed's root and tip Reynolds numbers, clean and with
+   forced transition. Take the lower maximum CL.
+2. Multiply by about 0.9 for a straight, moderately tapered wing. Sweep or strong taper lowers it further.
+3. On a tailless aircraft use the section with its elevon at the trim deflection, since up-elevon costs lift.
+4. Stall speed = √(2 × weight / (1.225 × wing area × CL)), in newtons and m². Repeat if the Reynolds number moved
+   much. Report it as approximate.
 
 ## Conventions that cause mistakes
 
@@ -85,7 +99,7 @@ than guessing, and rerun the checks below before changing the pinned version.
   near 4-5 per radian is normal at aspect ratios of 4-8.
 - Compare the lattice at the trimmed angles with the required lift and zero moment. Linear trim
   is good at cruise and drifts near stall.
-- Treat stall as approximate when `analysis_confidence` is below about 0.8.
+- NeuralFoil returns an `analysis_confidence`. Do not rely on its stall values when that is below about 0.8.
 
 ## Interpret
 

@@ -22,7 +22,8 @@ uv run $P circle:0.010 circle:0.010@0.026 --speed 45 --unsteady --steps 2500 --o
 uv run $P section.dat:0.211 --speed 20 --alpha 4 --out CASE
 ```
 
-A shape is `NAME:SIZE[@X[,Y]]` in meters, with the flow toward +X. `--speed` is in m/s. `CASE` must be a new folder
+A shape is `NAME:SIZE[@X[,Y]]` in meters, with the flow toward +X. `NAME` is `circle`, a symmetric NACA 00xx section,
+or a coordinate file with a chord of 1. Other NACA sections need a file; the xfoil skill shows how to write one. `--speed` is in m/s. `CASE` must be a new folder
 outside the project's repo, because each run writes 10 MB or more. Use `--set KEY=VALUE` for any SU2 setting.
 
 Long runs belong in the background. Keep the total of `--ranks` across simultaneous runs within the
@@ -48,6 +49,7 @@ downloads are Intel-only.
 - **Attached flow** (airfoils, fairings near 0 degrees): steady, the default.
 - **Blunt shapes** (tubes, stalled airfoils): `--unsteady`. A steady run suppresses the vortex
   shedding that causes most of the drag, or never settles.
+- **Mixed sizes:** the time step follows the smallest tube, so a larger one needs `--steps` raised by the size ratio.
 - **Tube pairs:** start with 2,500 steps. The flow can sit in a low-drag state for hundreds of steps
   and then switch to a high-drag one.
 
@@ -63,6 +65,10 @@ Checked with SU2 8.6.0 at 44.7 m/s:
 
 - **The boundary layer is turbulent everywhere.** Results match a rough or tripped surface, so clean
   airfoils look worse than they are. Do not use this setup to compare laminar airfoils.
+- **Reynolds number range:** checked with one tube at 31,000 and airfoils from 185,000 to 650,000. The script warns
+  outside about 10,000-100,000 for tubes and below 100,000 for other shapes. Small fairings at model speeds are often
+  below that: the real flow can stay laminar and separate, so the fairing may save less than computed. Near 200,000 to
+  500,000 a real tube's drag drops sharply, which this setup misses. Call such results low confidence.
 - **2D overstates shedding drag** by roughly 10-20%, because real vortices break up along the span.
 - Differences between shapes are more reliable than absolute values.
 - Repeat any result that drives a decision with `--refine 1.5`. It should move by a few percent at most.

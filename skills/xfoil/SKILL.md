@@ -20,6 +20,13 @@ python3 $P naca0012 --re 630000 --xtr 0.05 0.05       # forced transition
 python3 $P naca0012 --re 630000 --flap 0.77 -5 --json # flap 5 degrees up
 ```
 
+Coordinate files must have a chord of 1. For a named section that is not NACA 4- or 5-digit, such as Clark Y, write
+a file from AeroSandbox's copy of the UIUC database:
+
+```bash
+uv run --with aerosandbox==4.6.2 python -c "import aerosandbox as asb; asb.Airfoil('clarky').write_dat('clarky.dat')"
+```
+
 To compare many cases, import `run()` from `polar.py`. A polar takes about a second, so run
 several at once.
 
@@ -54,7 +61,7 @@ margin for linkage geometry, friction and gusts.
 - **Missing angles:** try a smaller step, then another panel count (`panels=` in `run()`). Never
   interpolate across a gap near stall.
 - **Maximum lift:** it is only found if CL falls again at higher angles that converged. Otherwise
-  say "at least". XFOIL tends to overpredict it, and a finite wing gets less than its section.
+  say "at least", as the script does. XFOIL tends to overpredict it, and a finite wing gets less than its section.
   Ignore results more than a few degrees past stall, even when they converge.
 - **Symmetric sections:** CL and CM must be zero at 0 degrees, and mirror between plus and minus.
 - **Cross-check:** NeuralFoil in AeroSandbox is trained on XFOIL, so agreement catches setup

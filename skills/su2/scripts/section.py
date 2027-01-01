@@ -35,6 +35,32 @@ def parse_shape(text):
     return {"name": name, "size": float(size), "x": float(x or 0), "y": float(y or 0)}
 
 
+def read_coordinates(path):
+    """Points from the trailing edge around the nose and back, from a Selig or Lednicer file."""
+    if not Path(path).is_file():
+        raise SystemExit(f"no such coordinate file: {path}")
+    points = []
+    for line in Path(path).read_text(errors="replace").splitlines():
+        try:
+            x, y = map(float, line.split()[:2])
+        except ValueError:
+            continue
+        points.append((x, y))
+    # Lednicer files give the number of upper and lower points, then each surface from the nose back.
+    if points and min(points[0]) >= 2 and sum(points[0]) == len(points) - 1:
+        upper = int(points[0][0])
+        top, bottom = points[1:upper + 1], points[upper + 1:]
+        points = top[::-1] + (bottom[1:] if bottom[0] == top[0] else bottom)
+    if len(points) < 20:
+        raise SystemExit(f"{path}: expected at least 20 coordinate rows")
+    low, high = min(x for x, _ in points), max(x for x, _ in points)
+    if abs(low) > 0.02 or abs(high - 1) > 0.02:
+        raise SystemExit(f"{path}: x runs from {low:g} to {high:g}; scale the section to a chord of 1")
+    if min(points[0][0], points[-1][0]) < 0.9:
+        raise SystemExit(f"{path}: points must run from the trailing edge around the nose and back")
+    return points
+
+
 def outline(name, count=121):
     """Unit-chord points from the upper trailing edge around the nose to the lower one."""
     if match := re.fullmatch(r"(?i)naca00(\d\d)", name):
@@ -43,16 +69,32 @@ def outline(name, count=121):
         half = [5 * thickness * (0.2969 * math.sqrt(s) - 0.1260 * s - 0.3516 * s**2
                                  + 0.2843 * s**3 - 0.1015 * s**4) for s in shares]
         return list(zip(shares, half)) + [(s, -h) for s, h in list(zip(shares, half))[-2::-1]]
-    points = []
-    for line in Path(name).read_text().splitlines():
-        try:
-            x, y = map(float, line.split()[:2])
-        except ValueError:
-            continue
-        points.append((x, y))
-    if len(points) < 20:
-        raise SystemExit(f"{name}: expected at least 20 coordinate rows")
-    return points
+    if re.fullmatch(r"(?i)naca ?\d+", name) and not Path(name).exists():
+        raise SystemExit(f"{name}: only symmetric NACA 00xx sections are built in; give a coordinate file instead")
+    return read_coordinates(name)
+
+
+def shedding_size(shapes):
+    """Size that sets the time step: the smallest tube, or the smallest shape if there are none."""
+    return min([s["size"] for s in shapes if s["name"].lower() == "circle"] or [s["size"] for s in shapes])
+
+
+def find_warnings(shapes, speed, unsteady):
+    """Cases outside the range this setup was checked in."""
+    found = []
+    for shape in shapes:
+        reynolds = DENSITY * speed * shape["size"] / VISCOSITY
+        label = f"{shape['name']}:{shape['size']:g} at Re {reynolds:,.0f}"
+        if shape["name"].lower() == "circle":
+            if not unsteady:
+                found.append(f"{label}: a steady run suppresses vortex shedding; use --unsteady")
+            if not 1e4 <= reynolds <= 1e5:
+                found.append(f"{label}: tubes were only checked near Re 31,000, and real drag falls sharply "
+                             "somewhere above 200,000; low confidence")
+        elif reynolds < 1e5:
+            found.append(f"{label}: a real boundary layer may stay laminar and separate, which this fully turbulent "
+                         "setup cannot show; drag may be too low")
+    return found
 
 
 def mesh(shapes, path, speed, refine, farfield):
@@ -180,7 +222,7 @@ def config(shapes, args):
         # A round tube sheds about one vortex pair per five diameters of travel: 50 steps per cycle.
         settings |= {
             "TIME_DOMAIN": "YES", "TIME_MARCHING": "DUAL_TIME_STEPPING-2ND_ORDER",
-            "TIME_STEP": shapes[0]["size"] / args.speed / 10, "TIME_ITER": args.steps, "MAX_TIME": 1e9,
+            "TIME_STEP": shedding_size(shapes) / args.speed / 10, "TIME_ITER": args.steps, "MAX_TIME": 1e9,
             "INNER_ITER": 15, "CONV_FIELD": "RMS_PRESSURE", "CONV_RESIDUAL_MINVAL": -12,
             "HISTORY_WRT_FREQ_INNER": 0, "OUTPUT_WRT_FREQ": args.steps, "SCREEN_WRT_FREQ_TIME": 50,
             "SCREEN_OUTPUT": "( TIME_ITER, RMS_PRESSURE, DRAG, LIFT )",
@@ -191,10 +233,12 @@ def config(shapes, args):
             "CONV_STARTITER": 500, "OUTPUT_WRT_FREQ": args.steps,
             "SCREEN_OUTPUT": "( INNER_ITER, RMS_PRESSURE, DRAG, LIFT )",
         }
-    for item in args.set:
-        key, _, value = item.partition("=")
-        settings[key.strip()] = value.strip()
+    settings |= overrides(args)
     return "".join(f"{key}= {value}\n" for key, value in settings.items())
+
+
+def overrides(args):
+    return {key.strip(): value.strip() for key, _, value in (item.partition("=") for item in args.set)}
 
 
 def read_history(folder):
@@ -230,7 +274,9 @@ def summarize(rows, shapes, args):
         average = sum(lift) / len(lift)
         swings = sum(1 for a, b in zip(lift, lift[1:]) if (a - average) * (b - average) < 0) / 2
         result["CL_amplitude"] = (max(lift) - min(lift)) / 2
-        result["strouhal"] = swings / (len(lift) * 0.1)
+        size = shedding_size(shapes)
+        step = float(overrides(args).get("TIME_STEP", size / args.speed / 10))
+        result["strouhal"] = swings / (len(lift) * step) * size / args.speed
     return result
 
 
@@ -252,15 +298,23 @@ def main():
     args = parser.parse_args()
     args.steps = args.steps or (1000 if args.unsteady else 3000)
 
+    for shape in args.shapes:
+        if shape["name"].lower() != "circle":
+            outline(shape["name"])  # Stops here if the shape is not usable.
+    # The installer's folder, in case it is not on PATH yet.
+    os.environ["PATH"] += os.pathsep + str(Path.home() / ".local/bin")
     for tool in ("SU2_CFD", "mpirun"):
         if not shutil.which(tool):
-            raise SystemExit(f"{tool} is not on PATH; see scripts/install_su2.sh in this skill")
+            raise SystemExit(f"{tool} not found on PATH or in ~/.local/bin; see scripts/install_su2.sh in this skill")
     if args.out.exists() and any(args.out.iterdir()):
         raise SystemExit(f"{args.out} is not empty")
     args.out.mkdir(parents=True, exist_ok=True)
     cells = mesh(args.shapes, args.out / "mesh.su2", args.speed, args.refine, args.farfield)
     (args.out / "case.cfg").write_text(config(args.shapes, args))
     print(f"{cells} cells in {args.out}", file=sys.stderr)
+    if not cells:
+        raise SystemExit("the mesh is empty: check that the shapes do not overlap or cross themselves")
+    warnings = find_warnings(args.shapes, args.speed, args.unsteady)
     if args.mesh_only:
         return
     with open(args.out / "log.txt", "w") as log:
@@ -271,8 +325,10 @@ def main():
             raise SystemExit(f"stopped after {args.timeout:.0f} s; see {args.out / 'log.txt'}")
     if code:
         raise SystemExit(f"SU2 failed:\n{(args.out / 'log.txt').read_text()[-1500:]}")
-    result = {"cells": cells, **summarize(read_history(args.out), args.shapes, args)}
+    result = {"cells": cells, **summarize(read_history(args.out), args.shapes, args), "warnings": warnings}
     print(json.dumps(result, indent=2))
+    for warning in warnings:
+        print(f"warning: {warning}", file=sys.stderr)
     if not result["settled"]:
         advice = "raise --steps" if args.unsteady else "raise --steps, or use --unsteady"
         print(f"drag is still changing: {advice}", file=sys.stderr)
