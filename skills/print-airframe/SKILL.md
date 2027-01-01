@@ -1,6 +1,6 @@
 ---
 name: print-airframe
-description: Take airframe parts from CAD to a 3D printer - lay out and split parts, slice STL files with Bambu Studio, OrcaSlicer or PrusaSlicer, and get the real printed mass, center of gravity and print time for stability analysis. Use this skill whenever the user wants to print a wing, fuselage, tail, pod, nose or other aircraft part, asks what a printed part will weigh, whether it fits the printer, how to orient or split it, which walls, infill, vase mode or foaming (LW-PLA, PLA Aero) settings to use, or mentions slicing for an aircraft, even if they only ask "how heavy will this wing be?". Not for CAD modeling itself (use the CAD tool's own skill), stability and CG limits (use aerosandbox), or strength.
+description: Take airframe parts from CAD to a 3D printer - lay out and split parts, slice STL files with Bambu Studio, OrcaSlicer or PrusaSlicer, and get the real printed mass, center of gravity and print time for stability analysis. Use this skill whenever the user wants to print a wing, fuselage, tail, pod, nose or other aircraft part, asks what a printed part will weigh, whether it fits the printer, how to orient or split it, which walls, infill, vase mode or foaming (LW-PLA, PLA Aero) settings to use, or mentions slicing for an aircraft, even if they only ask "how heavy will this wing be?". Not for CAD modeling itself (use the CAD tool's own skill), stability and CG limits (use aerosandbox), or strength (use airframe-structure).
 ---
 
 # Printing airframe parts
@@ -79,7 +79,7 @@ Foaming filaments (LW-PLA, Bambu PLA Aero and ASA-Aero) expand in the nozzle, so
 - **Warnings:** resolve each one, or tell the user why it is acceptable.
 - **Mass:** it leaves out supports, skirts and brims, and glue, tape, paint and hardware. Weigh the first part and
   scale the rest by the ratio. Without that, allow several percent either way.
-- **Strength:** nothing here checks it. Say so, especially for one-wall wings, joints and motor mounts.
+- **Strength:** nothing here checks it. Use the airframe-structure skill, especially for one-wall wings, joints and motor mounts.
 - **Temperature:** PLA softens at about 55 to 60 °C, which a dark part in the sun or a closed car can reach.
 
 ## Feed it back to stability
